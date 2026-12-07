@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { createTestService, renderApp } from '@/test/renderApp'
 import { MESSAGES } from '../registry/labels'
@@ -159,5 +159,49 @@ describe('date preset picker', () => {
     expect(screen.getByLabelText('Tarix seçimi')).toHaveValue('custom')
     const custom = [...(screen.getByLabelText('Tarix seçimi')).options].find((o) => o.value === 'custom')
     expect(custom).toMatchObject({ text: 'Xüsusi interval', disabled: true, hidden: true })
+  })
+
+  it('section switch: one page loader until every load of the page is done (no card / chart loaders after it)', async () => {
+    const { router } = renderApp()
+    const hidden = () => document.querySelector('main [inert]')
+    const busy = () => document.querySelectorAll('main [aria-busy="true"], main [data-state="LOADING"]').length
+    await waitFor(() => expect(hidden()).toBeNull(), { timeout: 15_000 })
+    await act(() => router.navigate('/analytics/users'))
+    expect(hidden()).not.toBeNull()
+    expect(screen.getByText('Səhifə yüklənir…')).toBeInTheDocument()
+    await waitFor(() => expect(hidden()).toBeNull(), { timeout: 15_000 })
+    expect(busy()).toBe(0)
+    expect(screen.getByRole('heading', { name: 'Ümumi statistika', level: 1 })).toBeInTheDocument()
+  }, 30_000)
+
+  it('A → B → A quickly: the page opened again waits for its own loads too', async () => {
+    const { router } = renderApp()
+    const hidden = () => document.querySelector('main [inert]')
+    const busy = () => document.querySelectorAll('main [aria-busy="true"], main [data-state="LOADING"]').length
+    await waitFor(() => expect(hidden()).toBeNull(), { timeout: 15_000 })
+    await act(() => router.navigate('/analytics/users'))
+    await act(() => router.navigate('/analytics/dashboard'))
+    expect(hidden()).not.toBeNull()
+    await waitFor(() => expect(hidden()).toBeNull(), { timeout: 15_000 })
+    expect(busy()).toBe(0)
+  }, 30_000)
+
+  it('returning to a section restores its last filters from the first render (no load with the defaults)', async () => {
+    sessionStorage.setItem('smsradar-analytics:filters:subscriptions', 'service=PREMIUM&from=2026-11-01&to=2026-11-30')
+    const service = createTestService()
+    const calls = []
+    const original = service.getSubscriptionSummary.bind(service)
+    service.getSubscriptionSummary = (q) => {
+      calls.push(`${q.service} ${q.from}–${q.to}`)
+      return original(q)
+    }
+    const { router } = renderApp({ path: '/analytics/subscriptions', service })
+    await screen.findByRole('tab', { name: 'Premium', selected: true })
+    await waitFor(() => expect(new URLSearchParams(search(router)).get('service')).toBe('PREMIUM'))
+    await waitFor(() => expect(calls.length).toBeGreaterThan(0))
+    // Only the restored tab and range were ever requested.
+    expect(new Set(calls).size).toBe(1)
+    expect(calls[0]).toMatch(/^PREMIUM 2026-11-01–/)
+    sessionStorage.clear()
   })
 })

@@ -2,7 +2,7 @@ import { CircleCheck, History, LogOut, RotateCcw, UserRound, UserX, Users } from
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { MonthlyChart } from '../../charts'
 import { LIFECYCLE_CATEGORY_COLORS } from '../../charts/palette'
-import { ChartCard, DateInput, ErrorState, KPI_CARD_CLASS, KpiHead, KpiWatermark, LoadingSkeleton, PageHeader, RefreshButton, UnavailableState } from '../../components'
+import { ChartCard, DateInput, ErrorState, KPI_CARD_CLASS, KpiHead, KpiWatermark, LoadingGate, LoadingSkeleton, PageHeader, RefreshButton, UnavailableState } from '../../components'
 import { useServiceQuery } from '../../hooks/useServiceQuery'
 import { useUrlFilters } from '../../hooks/useUrlFilters'
 import { usePermission } from '../../permissions'
@@ -11,7 +11,6 @@ import {
   LIFECYCLE_CHARTS,
   LIFECYCLE_DATASET,
   lifecycleTextsOf,
-  POPULATIONS,
 } from '../../registry/lifecycleMetrics'
 import { SERVICE_LABELS } from '../../registry/labels'
 import { useAnalyticsService } from '../../services/ServiceContext'
@@ -67,8 +66,6 @@ const CHARTS = [
   },
 ]
 
-const selectClass = 'h-10 rounded-[var(--radius-control)] border border-border bg-card px-2 text-body text-text-primary'
-
 /** Query state: keeps the previous result while reloading (stable layout). */
 function useLifecycleQuery(load, refreshToken) {
   const { state, refresh } = useServiceQuery(load, refreshToken)
@@ -85,7 +82,6 @@ export function SubscriptionAnalyticsPage() {
   const texts = lifecycleTextsOf(svc)
   const [refreshToken, setRefreshToken] = useState(0)
   const [drill, setDrill] = useState(null)
-  const populationId = useId()
   const tabRefs = useRef([])
 
   const loadSummary = useMemo(
@@ -128,21 +124,6 @@ export function SubscriptionAnalyticsPage() {
           onChange={(d) => setFilters({ asOf: d === LIFECYCLE_AS_OF_MAX ? undefined : d })}
         />
       </div>
-      <label htmlFor={populationId} className="sr-only">
-        Populyasiya
-      </label>
-      <select
-        id={populationId}
-        value={population}
-        onChange={(e) => setFilters({ population: e.target.value === 'ALL' ? undefined : e.target.value })}
-        className={selectClass}
-      >
-        {POPULATIONS.map((p) => (
-          <option key={p} value={p}>
-            {texts.populations[p]}
-          </option>
-        ))}
-      </select>
       <RefreshButton onRefresh={onRefresh} loading={summary.loading} />
     </>
   )
@@ -188,47 +169,50 @@ export function SubscriptionAnalyticsPage() {
         })}
       </div>
 
-      {summary.error ? (
-        <ErrorState onRetry={summary.refresh} />
-      ) : !result ? (
-        <LoadingSkeleton rows={4} />
-      ) : result.availability === 'UNAVAILABLE' ? (
-        <UnavailableState title="Seçilmiş parametrlər üzrə hesablama mümkün deyil" />
-      ) : (
-        <>
-          <p className="-mt-2 text-caption text-text-secondary">
-            {SERVICE_LABELS[svc]} · {formatDisplayDate(asOf)} günün sonu (Bakı vaxtı) · {texts.populations[population]}:{' '}
-            {formatNumber(result.data.total)} {texts.noun}.
-            {texts.unit === 'SUBSCRIPTION' ? ' Hər abunəlik ayrıca sayılır (bir istifadəçinin bir neçə abunəliyi ola bilər).' : ''}
-            {canDrill ? ' Siyahını görmək üçün karta və ya qrafikdəki sütuna klikləyin.' : ''}
-          </p>
-          <TotalCard data={result.data} texts={texts} canDrill={canDrill} onDrill={openDrill} />
-          <p className="-mb-2 text-caption text-text-secondary">
-            Aşağıdakı kartlar ayrı qruplar deyil, bir-birinin içindədir — ona görə toplanmır. Ümumi sayı yalnız yuxarıdakı üç hissə təşkil edir.
-          </p>
-          <section aria-label="Abunəlik kartları" className="grid grid-cols-1 gap-[var(--layout-gap)] sm:grid-cols-2 xl:grid-cols-3">
-            {LIFECYCLE_CARDS.map((card) => (
-              <LifecycleCard
-                key={card.id}
-                card={card}
-                text={texts.cards[card.id]}
-                value={result.data.cards[card.id]}
-                relation={cardRelationOf(card.id, result.data.cards, result.data.total, texts)}
-                canDrill={canDrill}
-                onOpen={() => openDrill({ cardId: card.id })}
-              />
-            ))}
-          </section>
-          <section aria-label="Abunəlik qrafikləri" className="grid grid-cols-1 gap-[var(--layout-gap)] xl:grid-cols-2">
-            <div className="min-w-0 xl:col-span-2">
-              <CumulativeIndicators query={query} refreshToken={refreshToken} onDrill={canDrill ? openDrill : null} />
-            </div>
-            {CHARTS.map((c) => (
-              <LifecycleChart key={c.id} def={c} query={query} refreshToken={refreshToken} onDrill={canDrill ? openDrill : null} />
-            ))}
-          </section>
-        </>
-      )}
+      {/* Service tab switch: one loader until the summary, indicators and charts of the tab are all loaded. */}
+      <LoadingGate gateKey={svc} busy={summary.loading} className="flex flex-col gap-[var(--layout-gap)]">
+        {summary.error ? (
+          <ErrorState onRetry={summary.refresh} />
+        ) : !result ? (
+          <LoadingSkeleton rows={4} />
+        ) : result.availability === 'UNAVAILABLE' ? (
+          <UnavailableState title="Seçilmiş parametrlər üzrə hesablama mümkün deyil" />
+        ) : (
+          <>
+            <p className="-mt-2 text-caption text-text-secondary">
+              {SERVICE_LABELS[svc]} · {formatDisplayDate(asOf)} günün sonu (Bakı vaxtı) · {texts.populations[population]}:{' '}
+              {formatNumber(result.data.total)} {texts.noun}.
+              {texts.unit === 'SUBSCRIPTION' ? ' Hər abunəlik ayrıca sayılır (bir istifadəçinin bir neçə abunəliyi ola bilər).' : ''}
+              {canDrill ? ' Siyahını görmək üçün karta və ya qrafikdəki sütuna klikləyin.' : ''}
+            </p>
+            <TotalCard data={result.data} texts={texts} canDrill={canDrill} onDrill={openDrill} />
+            <p className="-mb-2 text-caption text-text-secondary">
+              Aşağıdakı kartlar ayrı qruplar deyil, bir-birinin içindədir — ona görə toplanmır. Ümumi sayı yalnız yuxarıdakı üç hissə təşkil edir.
+            </p>
+            <section aria-label="Abunəlik kartları" className="grid grid-cols-1 gap-[var(--layout-gap)] sm:grid-cols-2 xl:grid-cols-3">
+              {LIFECYCLE_CARDS.map((card) => (
+                <LifecycleCard
+                  key={card.id}
+                  card={card}
+                  text={texts.cards[card.id]}
+                  value={result.data.cards[card.id]}
+                  relation={cardRelationOf(card.id, result.data.cards, result.data.total, texts)}
+                  canDrill={canDrill}
+                  onOpen={() => openDrill({ cardId: card.id })}
+                />
+              ))}
+            </section>
+            <section aria-label="Abunəlik qrafikləri" className="grid grid-cols-1 gap-[var(--layout-gap)] xl:grid-cols-2">
+              <div className="min-w-0 xl:col-span-2">
+                <CumulativeIndicators query={query} refreshToken={refreshToken} onDrill={canDrill ? openDrill : null} />
+              </div>
+              {CHARTS.map((c) => (
+                <LifecycleChart key={c.id} def={c} query={query} refreshToken={refreshToken} onDrill={canDrill ? openDrill : null} />
+              ))}
+            </section>
+          </>
+        )}
+      </LoadingGate>
 
       {drill && <LifecycleDrawer drill={drill} onClose={() => setDrill(null)} />}
     </>

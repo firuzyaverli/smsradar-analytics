@@ -59,17 +59,15 @@ describe('Abunəlik analitikası page', () => {
     expect(lastRow.querySelectorAll('td')[headers.indexOf('Ay sonu aktiv') - 1].textContent).toBe(formatNumber(Number(cardValue('active'))))
   })
 
-  it('service tab, as-of date and population are URL state; card 4 is not applicable outside ALL', async () => {
+  it('service tab and as-of date are URL state; no population filter (an old population link covers all users)', async () => {
     const { router } = renderApp({ path: `${PATH}?service=EXAM&asOf=2025-06-30&population=EVER_PAID` })
     await ready()
     expect(screen.getByRole('tab', { name: 'İmtahan', selected: true })).toBeInTheDocument()
     expect(screen.getByLabelText('Vəziyyət tarixi')).toHaveValue('30.06.2025')
-    expect(cardValue('neverSubscribed')).toBe('not-applicable')
-    expect(within(card('neverSubscribed')).getByText('Bu populyasiyada tətbiq edilmir')).toBeInTheDocument()
-
-    fireEvent.change(screen.getByLabelText('Populyasiya'), { target: { value: 'ALL' } })
-    await waitFor(() => expect(cardValue('neverSubscribed')).not.toBe('not-applicable'))
-    expect(search(router)).toBe('?service=EXAM&asOf=2025-06-30')
+    expect(screen.queryByLabelText('Populyasiya')).toBeNull()
+    expect(screen.queryByRole('option', { name: 'Ən azı bir dəfə ödəniş edənlər' })).toBeNull()
+    await waitFor(() => expect(search(router)).toBe('?service=EXAM&asOf=2025-06-30'))
+    expect(cardValue('neverSubscribed')).not.toBe('not-applicable')
 
     fireEvent.click(screen.getByRole('tab', { name: 'Premium' }))
     await waitFor(() => expect(search(router)).toBe('?asOf=2025-06-30'))
@@ -89,6 +87,25 @@ describe('Abunəlik analitikası page', () => {
       const summary = await service.getLifecycleSummary({ dataset: 'demo', service: id, asOf: AS_OF, population: 'ALL' })
       await waitFor(() => expect(cardValue('active')).toBe(String(summary.data.cards.active.value)))
     }
+  }, 20_000) // two tabs over the full subscription base
+
+  it('service tab switch: one loader until every load of the tab is done, then the new tab\'s data at once', async () => {
+    const service = createTestService()
+    renderApp({ path: PATH, service })
+    await ready()
+    const gated = () => document.querySelectorAll('[data-loading-gate="loading"]').length
+    const busy = () => document.querySelectorAll('main [aria-busy="true"], main [data-state="LOADING"]').length
+    await waitFor(() => expect(gated()).toBe(0))
+
+    fireEvent.click(screen.getByRole('tab', { name: 'İmtahan' }))
+    expect(gated()).toBe(1)
+    expect(screen.getByText('Səhifə yüklənir…')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'İmtahan', selected: true })).toBeInTheDocument() // tabs stay visible
+
+    await waitFor(() => expect(gated()).toBe(0))
+    expect(busy()).toBe(0)
+    const summary = await service.getLifecycleSummary({ dataset: 'demo', service: 'EXAM', asOf: AS_OF, population: 'ALL' })
+    expect(cardValue('active')).toBe(String(summary.data.cards.active.value))
   })
 
   it('drops invalid URL params (as-of outside the history, unknown service / population / mode)', async () => {

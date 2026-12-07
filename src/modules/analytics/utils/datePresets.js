@@ -1,4 +1,4 @@
-import { addDays, maxDate, startOfMonth } from './dates'
+import { addDays, maxDate, startOfMonth, todayIn } from './dates'
 
 /** Date presets (spec §9, v1.4 §1–2). */
 
@@ -17,8 +17,12 @@ export const PRESET_LABELS = {
 /** First day of the DEMO dataset (mock interval start). */
 export const DEMO_START_DATE = '2026-06-01'
 
-/** Fixed DEMO reference date — never follows the system clock (spec §7). */
-export const DEMO_REFERENCE_DATE = '2026-12-03'
+/**
+ * DEMO reference date = the DEMO dataset's last day: today (Asia/Baku) when the app loads, so the
+ * demo always runs up to today (user decision 07.12.2026; it used to be fixed at 03.12.2026, spec §7).
+ * For a given day the dataset stays deterministic. Tests pin the clock to 03.12.2026 (src/test/setup.js).
+ */
+export const DEMO_REFERENCE_DATE = todayIn(new Date())
 
 /**
  * The "to" date field is EXCLUSIVE (user request): to = 01.12 shows data up to and including 30.11,

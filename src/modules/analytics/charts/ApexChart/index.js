@@ -1,10 +1,12 @@
 import { lazy, Suspense } from 'react'
 import { CHART_HEIGHT, donutOptions, monthlyChartOptions, timeChartOptions } from '../options'
+import { usePendingLoad } from '../../hooks/pendingQueries'
 
 /** ApexCharts is loaded lazily: it never enters the main bundle. */
 const ReactApexChart = lazy(() => import('../apexCore'))
 
 function Fallback() {
+  usePendingLoad(true)
   return <div className="animate-pulse rounded-[var(--radius-card)] bg-neutral-bg" style={{ height: CHART_HEIGHT }} />
 }
 

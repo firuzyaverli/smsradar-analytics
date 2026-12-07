@@ -24,5 +24,11 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.js'],
     include: ['src/**/*.test.js'],
     css: false,
+    // Each worker builds the demo dataset once (cold start); with every file in parallel that
+    // first test can take well over the 5 s default. Real hangs are still caught.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
+    // Half the cores: one worker per core made the dataset builds starve each other (no faster overall).
+    maxWorkers: '50%',
   },
 })

@@ -39,7 +39,8 @@ export function lifecycleQueryOf(filters) {
     dataset: filters.dataset,
     service: filters.service ?? DEFAULT_LIFECYCLE_SERVICE,
     asOf: filters.asOf ?? LIFECYCLE_AS_OF_MAX,
-    population: filters.population ?? 'ALL',
+    // The page has no population filter: it always covers all users / subscriptions.
+    population: 'ALL',
   }
 }
 
@@ -290,7 +291,6 @@ export function lifecycleExportInfo({ query, drill, search, rowCount, exportedAt
     ['Mənbə', `SMSRadar istifadəçi bazası (bütün panellərlə eyni; tarixçə ${formatDisplayDate(LIFECYCLE_AS_OF_MIN)} – ${formatDisplayDate(LIFECYCLE_AS_OF_MAX)})`],
     ['Xidmət', SERVICE_LABELS[query.service]],
     ['Vəziyyət tarixi', `${formatDisplayDate(query.asOf)} (günün sonu, Bakı vaxtı)`],
-    ['Populyasiya', lifecycleTextsOf(query.service).populations[query.population]],
     ...(mode ? [['Hesablama rejimi', mode]] : []),
     ['Axtarış', search ? 'Tətbiq edilib' : 'Yoxdur'],
     ['Sətir sayı', String(rowCount)],

@@ -1,13 +1,14 @@
 import { Suspense } from 'react'
 import { Navigate } from 'react-router'
 import { LoadingSkeleton } from '../components'
+import { PendingFallback } from '../hooks/pendingQueries'
 import { AnalyticsLayout } from '../layouts'
 import { NotFound } from '../pages'
 import { ChargesPage, DashboardPage, SubscriptionAnalyticsPage, SubscriptionsPage, UsersPage, VehiclesPage } from './lazyPages'
 import { RequirePermission } from '../permissions'
 import { DEFAULT_PATH } from './navigation'
 
-const page = (element) => <Suspense fallback={<LoadingSkeleton rows={4} label="Səhifə yüklənir…" />}>{element}</Suspense>
+const page = (element) => <Suspense fallback={<PendingFallback><LoadingSkeleton rows={4} label="Səhifə yüklənir…" /></PendingFallback>}>{element}</Suspense>
 
 const guard = (permission, element) => (
   <RequirePermission permission="analytics.view">

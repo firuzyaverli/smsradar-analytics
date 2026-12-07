@@ -85,7 +85,6 @@ export const PAGE_PARAMS = {
   lifecycle: {
     service: enumOf(['PREMIUM', 'EXAM', 'VEHICLES', 'LICENSES']),
     asOf: (v) => isValidCalendarDate(v) && isWithin(v, demoHistoryFrom(DEMO_CONFIG), DEMO_CONFIG.referenceDate),
-    population: enumOf(['ALL', 'EVER_PAID']),
     tenureMode: enumOf(['firstActivation', 'currentContinuous', 'totalActive']),
     completedDurationMode: enumOf(['lastCompletedPeriod', 'firstPeriod', 'totalActive']),
   },
@@ -109,7 +108,6 @@ const ORDER = [
   'view',
   'service',
   'asOf',
-  'population',
   'tenureMode',
   'completedDurationMode',
   'status',

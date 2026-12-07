@@ -105,13 +105,14 @@ describe('lifecycle page model', () => {
   })
 
   it('export: full phone column, info sheet and file name', () => {
-    const query = { dataset: 'demo', service: 'EXAM', asOf: '2025-01-15', population: 'EVER_PAID' }
+    const query = { dataset: 'demo', service: 'EXAM', asOf: '2025-01-15', population: 'ALL' }
     const drill = { chartId: 'completedDuration', categoryId: 'UNKNOWN', mode: 'firstPeriod' }
     expect(LIFECYCLE_EXPORT_COLUMNS.find((c) => c.header === 'Mobil').value({ phone: '994501234567' })).toBe('994501234567')
     const info = Object.fromEntries(lifecycleExportInfo({ query, drill, search: '', rowCount: 7, exportedAt: new Date('2026-12-04T08:00:00Z') }))
     expect(info['Xidmət']).toBe('İmtahan')
     expect(info['Hesablama rejimi']).toBe('İlk dövr')
     expect(info['Sətir sayı']).toBe('7')
+    expect(info).not.toHaveProperty('Populyasiya') // the page has no population filter
     expect(info['Mənbə']).toBe('SMSRadar istifadəçi bazası (bütün panellərlə eyni; tarixçə 30.06.2024 – 03.12.2026)')
     expect(lifecycleExportFileName(query, drill)).toBe('smsradar-abunelik-analitikasi_EXAM_2025-01-15_completedDuration-UNKNOWN-firstPeriod.xlsx')
   })
@@ -143,11 +144,10 @@ describe('lifecycle URL params', () => {
     expect(parse('asOf=2024-06-30').filters.asOf).toBe('2024-06-30')
     expect(parse('asOf=2024-06-29').dropped).toEqual(['asOf'])
     expect(parse('asOf=2026-12-04').dropped).toEqual(['asOf'])
-    // FREE_ONLY is not offered: free-only users do not exist in the real system.
-    expect(parse('population=FREE_ONLY').dropped).toEqual(['population'])
+    // No population filter on the page: any population param (old links) is dropped.
+    expect(parse('population=EVER_PAID').dropped).toEqual(['population'])
     expect(parse('service=TAXI&population=EVER_PAID&tenureMode=totalActive&completedDurationMode=x').filters).toEqual({
       dataset: 'demo',
-      population: 'EVER_PAID',
       tenureMode: 'totalActive',
     })
     expect(parse('service=VEHICLES').filters.service).toBe('VEHICLES')

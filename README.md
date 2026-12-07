@@ -2,7 +2,7 @@
 
 Müstəqil analitika admin paneli. Stack: **React 19 (JavaScript, JSX `.js` fayllarında)**, Rsbuild/Rspack, Tailwind CSS 4, React Router, Vitest, oxlint. TypeScript istifadə olunmur.
 
-Hazırda yalnız frontend var. Məlumat əlaqələndirilmiş deterministik mock-dan (DEMO, 01.06–03.12.2026) gəlir. Backend sonra `AnalyticsService` müqaviləsinə ([docs/analytics/SERVICE_API.md](docs/analytics/SERVICE_API.md)) uyğun ayrıca adapter kimi qoşulacaq.
+Hazırda yalnız frontend var. Məlumat əlaqələndirilmiş mock-dan (DEMO, 01.06.2026 – bu gün; eyni gün üçün deterministik) gəlir. Backend sonra `AnalyticsService` müqaviləsinə ([docs/analytics/SERVICE_API.md](docs/analytics/SERVICE_API.md)) uyğun ayrıca adapter kimi qoşulacaq.
 
 ## Əmrlər
 

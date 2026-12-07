@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { usePendingLoad } from './pendingQueries'
 
 /**
  * Minimal async query hook. `load` must be memoized by the caller (useMemo/useCallback);
@@ -31,5 +32,6 @@ export function useServiceQuery(load, refreshKey = 0) {
   } else {
     state = settled?.outcome.ok ? { status: 'loading', previous: settled.outcome.data } : { status: 'loading' }
   }
+  usePendingLoad(state.status === 'loading')
   return { state, refresh }
 }

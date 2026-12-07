@@ -37,6 +37,23 @@ const BASELINE_REGISTRATION_DAYS = 700
  */
 export const demoHistoryFrom = (config) => addDays(config.from, -(BASELINE_REGISTRATION_DAYS + 1))
 
+/** New subscriptions per day in the interval, all services together (inclusive range). */
+const DAILY_NEW_SUBSCRIPTIONS = [100, 200]
+/** How a day's new subscriptions split across the services (the former per-service ranges' ratio). */
+const DAILY_SERVICE_SHARE = { PREMIUM: 0.1, EXAM: 0.07, LICENSES: 0.09 }
+
+/** A day's total → per-service counts; Avtomobillər takes the rest (≈ 74%). */
+function dailyQuota(total) {
+  const out = {}
+  let rest = total
+  for (const [service, share] of Object.entries(DAILY_SERVICE_SHARE)) {
+    out[service] = Math.round(total * share)
+    rest -= out[service]
+  }
+  out.VEHICLES = rest
+  return out
+}
+
 const BASELINE_STATUS = [
   ['ACTIVE', 70],
   ['INACTIVE', 15],
@@ -385,19 +402,19 @@ export function generateDemoDataset(config) {
 
     // Created subscriptions: CREATED (null → PENDING) is a creation, not a status transition.
     const created = []
-    for (let i = rng.int(30, 70); i > 0; i--) {
+    const quota = dailyQuota(rng.int(DAILY_NEW_SUBSCRIPTIONS[0], DAILY_NEW_SUBSCRIPTIONS[1]))
+    for (let i = quota.VEHICLES; i > 0; i--) {
       const u = pickUser()
       created.push(addVehicle(u, instantOn(day, rng, after(u), 86_000), dayIndex))
     }
-    for (const [service, min, max] of [
-      ['PREMIUM', 3, 10],
-      ['EXAM', 2, 8],
-      ['LICENSES', 3, 9],
-    ]) {
-      for (let i = rng.int(min, max); i > 0; i--) {
+    for (const service of ['PREMIUM', 'EXAM', 'LICENSES']) {
+      // A user with an open Premium/İmtahan is skipped; a few extra picks keep the day's total.
+      let left = quota[service]
+      for (let tries = left * 3; left > 0 && tries > 0; tries--) {
         const u = pickUser()
         if (hasOpenSingle(u.userId, service)) continue
         created.push(newSubscription(u, service, serviceObject(service, u), instantOn(day, rng, after(u), 86_000), dayIndex, 'PENDING', false))
+        left--
       }
     }
     for (const s of created) {

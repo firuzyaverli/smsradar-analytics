@@ -73,7 +73,7 @@ export function LifecycleDrawer({ drill, onClose }) {
 
   const title = drillTitleOf(drill)
   const mode = drill.mode ? modeLabelOf(drill.chartId, drill.mode) : null
-  const context = [SERVICE_LABELS[query.service], `${formatDisplayDate(query.asOf)} vəziyyəti`, texts.populations[query.population], ...(mode ? [mode] : [])].join(' · ')
+  const context = [SERVICE_LABELS[query.service], `${formatDisplayDate(query.asOf)} vəziyyəti`, ...(mode ? [mode] : [])].join(' · ')
 
   const runExport = async () => {
     setExportState({ status: 'running', progress: 0 })

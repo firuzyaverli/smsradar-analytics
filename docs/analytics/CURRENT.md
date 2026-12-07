@@ -5,7 +5,7 @@ Tarix: 04.12.2026. Bu sənəd panelin cari vəziyyətini təsvir edir. Backend �
 ## Ümumi
 
 - Frontend-only admin panel. Bütün məlumat `AnalyticsService` üzərindən gəlir. UI mock-u birbaşa oxumur.
-- **DEMO** dataset: seed-li, deterministik mock, 01.06–03.12.2026. Gündəlik göstəricilər, istifadəçilər, abunəliklər və ödənişlər bir-birinə bağlıdır, ona görə səhifələr arası rəqəmlər üst-üstə düşür.
+- **DEMO** dataset: seed-li mock, 01.06.2026 – bu gün (Bakı vaxtı, proqram açılan an). Eyni gün üçün deterministikdir; testlər bu günü 03.12.2026-ya sabitləyir (`src/test/setup.js`). Gündəlik göstəricilər, istifadəçilər, abunəliklər və ödənişlər bir-birinə bağlıdır, ona görə səhifələr arası rəqəmlər üst-üstə düşür.
 - Backend qoşulanda yalnız servis adapteri dəyişir: [SERVICE_API.md](SERVICE_API.md).
 - Bütün tarixlər Asia/Baku təqvim günüdür.
 
@@ -107,7 +107,7 @@ Premium, İmtahan, Avtomobillər və Vəsiqələr abunəliklərinin həyat dövr
 
 - **Bütün panellərlə eyni baza** (06.12.2026): eyni istifadəçilər, abunəlik status dəyişiklikləri və ödənişlər. "Hazırda aktiv" = həmin gün Aktiv Premium / İmtahan abunəlikləri, "Ümumi istifadəçilər" = qeydiyyatdan keçənlər (testlə yoxlanılır). 01.06.2026-dan əvvəlki Premium / İmtahan tarixçəsi `mock/history.js`-dədir (vəziyyət tarixi 30.06.2024-dən). Excel (`imported`) üçün hesablanmır.
 - Real qaydalara uyğundur: çıxış yalnız ödənişlidir, tarixçə tamdır, hər dayanmanın səbəbi var. "Naməlum" kateqoriyası boşdursa göstərilmir.
-- Yuxarıda: **vəziyyət tarixi** (həmin günün sonu, Bakı vaxtı), populyasiya (Bütün istifadəçilər / Ən azı bir dəfə ödəniş edənlər), yeniləmə. Tablar: Premium, İmtahan, Avtomobillər, Vəsiqələr. Bütün seçimlər URL-dədir.
+- Yuxarıda: **vəziyyət tarixi** (həmin günün sonu, Bakı vaxtı) və yeniləmə. Populyasiya filtri yoxdur: səhifə həmişə bütün istifadəçiləri / abunəlikləri göstərir (köhnə linkdəki `population` parametri atılır). Tablar: Premium, İmtahan, Avtomobillər, Vəsiqələr. Bütün seçimlər URL-dədir.
 - **Ümumi istifadəçilər** kartı: ümumi say = Hazırda aktiv + Əvvəllər istifadə edib + Heç vaxt qoşulmayıb (faizlə).
 - **6 kart** bir-birinin içindədir, toplanmır: "Ən azı bir dəfə istifadə edənlər" = aktiv + əvvəllər istifadə edib; "Bir dəfə istifadə edib, qayıtmayıb" keçmişlərin, "Qayıdıb yenidən aktiv olanlar" aktivlərin içindəndir. Hər kartın altında bu əlaqə yazılıb.
 - **2 qrafik, hamısı son 12 ay üzrə — ayın içində baş verənlər** (təkrarlananlar birləşdirilib; hover-də yalnız həmin ayın və həmin qrafikin rəqəmləri, tarix yoxdur; aya klik = həmin ayın siyahısı): **aylıq hərəkət** (əsas, tam en: qeydiyyatdan keçən / aktiv olan — yeni, qayıdan / deaktiv olan — səbəbə görə; ay sonu aktiv və dəyişməsi) + kumulativ göstəricilər (tək tarixli, qrafikdən yuxarıda), deaktiv olanlar — neçə dəfə istifadə edib. Müddət bölgülü qrafiklər (nə qədər müddət, fasilə) aylıq görünüşdə məntiqsiz olduğu üçün silinib.

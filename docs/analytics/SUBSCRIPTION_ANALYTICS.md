@@ -36,7 +36,7 @@ Hesablama kodu belə məlumat gəlsə də düzgün işləyir: rəqəm uydurulmur
 
 ## 2. Əsas anlayışlar
 
-- **Vəziyyət tarixi (as-of):** seçilmiş günün sonu = növbəti gün 00:00 Asia/Baku (daxil deyil). Bu andan sonrakı hadisələr nəzərə alınmır. İcazə verilən aralıq: 03.12.2022 – 03.12.2026.
+- **Vəziyyət tarixi (as-of):** seçilmiş günün sonu = növbəti gün 00:00 Asia/Baku (daxil deyil). Bu andan sonrakı hadisələr nəzərə alınmır. İcazə verilən aralıq: bazanın ilk qeydiyyatı (30.06.2024) – bu gün.
 - **Interval:** bir abunəliyin xidmətə çıxış verdiyi vaxt, `[startedAt, endedAt)`. Aktivdirsə `endedAt = null`.
 - **Aktivlik dövrü:** bir istifadəçinin bir xidmətdə fasiləsiz çıxış müddəti.
   - Üst-üstə düşən və ya bitişik intervallar (köhnənin sonu = yenisinin başlanğıcı, məsələn ID dəyişməsi, yenilənmə, İmtahan paketinin dərhal uzadılması) **bir dövrdür**.
@@ -56,6 +56,8 @@ Hesablama kodu belə məlumat gəlsə də düzgün işləyir: rəqəm uydurulmur
 **Ümumi istifadəçilər** = vəziyyət tarixinədək qeydiyyatdan keçmiş bütün istifadəçilər = ACTIVE + FORMER + NEVER_SUBSCRIBED (+ UNKNOWN).
 
 ### Populyasiya
+
+Səhifədə populyasiya filtri yoxdur — UI həmişə `ALL` göndərir. `EVER_PAID` yalnız servis müqaviləsində qalır.
 
 | Dəyər | Kimlər |
 |---|---|
@@ -119,7 +121,7 @@ Yoxlanılan bərabərliklər (testlərlə):
 - Sütunlar: User ID, Mobil (tam nömrə `994XXXXXXXXX`), Seqment, Dövr sayı, İlk aktivləşmə, Son aktivləşmə, Son dayanma, Səbəb.
 - Axtarış: User ID və ya mobil. Axtarış URL-ə yazılmır. Sıralama, səhifələmə (10 / 20 / 50 / 100).
 - **Info** (`getUserSubscriptionTimeline`): xülasə, aktivlik dövrləri (başlanğıc, son, müddət, səbəb), aralarındakı fasilələr, ödəniş cəhdləri (tarix, status, səbəb; məbləğ yoxdur) — yalnız vəziyyət tarixinə qədər.
-- **Excel export:** bütün siyahı (yalnız cari səhifə yox), tam nömrə, "Məlumat" vərəqi (xidmət, vəziyyət tarixi, populyasiya, rejim, sətir sayı). Limit 100 000 sətir.
+- **Excel export:** bütün siyahı (yalnız cari səhifə yox), tam nömrə, "Məlumat" vərəqi (xidmət, vəziyyət tarixi, rejim, sətir sayı). Limit 100 000 sətir.
 - İcazələr: səhifə — `analytics.view`; siyahı və Info — `analytics.view_details`; export — əlavə olaraq `analytics.export`.
 
 ## 6. Backend inteqrasiyası
@@ -130,7 +132,7 @@ Yoxlanılan bərabərliklər (testlərlə):
 - Avtomobillər / Vəsiqələr "Hazırda aktiv" = həmin gün Aktiv abunəliklər (`vehicles_active` / `licenses_active`), "Ümumi abunəliklər" = həmin günədək əlavə olunanlar (`vehicles_total` / `licenses_total`);
 - "Ümumi istifadəçilər" (Bütün istifadəçilər) = həmin günədək qeydiyyatdan keçənlər (`users_total`).
 
-Demo bazada 01.06.2026-dan əvvəlki abunəliklərin yalnız həmin günkü statusu var idi; onların əvvəlki tarixçəsi `mock/history.js`-də bu statusla uyğun yaradılır (ayrı seed — panellərin rəqəmləri dəyişmir). Real bazada tarixçə onsuz da var. Vəziyyət tarixi: bazanın ilk qeydiyyatı (30.06.2024) – 03.12.2026. UI yalnız servis metodlarını çağırır, ona görə backend qoşulanda səhifə dəyişmir. İki yol var:
+Demo bazada 01.06.2026-dan əvvəlki abunəliklərin yalnız həmin günkü statusu var idi; onların əvvəlki tarixçəsi `mock/history.js`-də bu statusla uyğun yaradılır (ayrı seed — panellərin rəqəmləri dəyişmir). Real bazada tarixçə onsuz da var. Vəziyyət tarixi: bazanın ilk qeydiyyatı (30.06.2024) – bu gün. UI yalnız servis metodlarını çağırır, ona görə backend qoşulanda səhifə dəyişmir. İki yol var:
 
 ### Variant A — aqreqatları backend hesablayır (tövsiyə olunur)
 

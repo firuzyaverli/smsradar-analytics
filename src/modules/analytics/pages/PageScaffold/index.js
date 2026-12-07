@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Banner, DateRangeFilter, ErrorState, LoadingSkeleton, PageHeader, RefreshButton, UnavailableState } from '../../components'
 import { missingDaysInRange } from '../../dataset/switchRange'
 import { pageKind, useDateRange, usePresetOf } from '../../hooks/useDateRange'
+import { usePendingLoad } from '../../hooks/pendingQueries'
 import { useServiceQuery } from '../../hooks/useServiceQuery'
 import { MESSAGES } from '../../registry/labels'
 import { useAnalyticsService, useDatasetBounds } from '../../services/ServiceContext'
@@ -28,6 +29,7 @@ export function PageScaffold({
   const { bounds } = useDatasetBounds()
   const { dataset, range, selected, loading, actualToday, setSelected } = useDateRange(page)
   const preset = usePresetOf(selected, dataset, actualToday)
+  usePendingLoad(loading) // the imported dataset's bounds
   const detail = pageKind(page) === 'detail'
   const importedBounds = bounds.imported ?? null
 

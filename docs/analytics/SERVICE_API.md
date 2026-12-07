@@ -152,7 +152,7 @@ IMPORTED dataset üçün detal metodları `availability: 'UNAVAILABLE'` qaytarı
 
 ### Abunəlik analitikası (lifecycle)
 
-Bütün panellərlə eyni baza: `demo` (istifadəçilər, abunəlik status dəyişiklikləri, ödənişlər; vəziyyət tarixi 30.06.2024–03.12.2026; Premium, İmtahan, Avtomobillər, Vəsiqələr). Premium / İmtahan istifadəçi üzrə sayılır, Avtomobillər / Vəsiqələr abunəlik üzrə (hər maşın / vəsiqə bir sətir; "Ümumi" = əlavə olunan abunəliklər, "qeydiyyat" = abunəliyin `createdAt`-i). `imported` (Excel) abunəlik tarixçəsi olmadığı üçün `UNAVAILABLE` qaytarır — demo fallback yoxdur. Mənbə müqaviləsi: [SUBSCRIPTION_ANALYTICS.md §6](SUBSCRIPTION_ANALYTICS.md#6-backend-inteqrasiyası).
+Bütün panellərlə eyni baza: `demo` (istifadəçilər, abunəlik status dəyişiklikləri, ödənişlər; vəziyyət tarixi 30.06.2024 – bu gün; Premium, İmtahan, Avtomobillər, Vəsiqələr). Premium / İmtahan istifadəçi üzrə sayılır, Avtomobillər / Vəsiqələr abunəlik üzrə (hər maşın / vəsiqə bir sətir; "Ümumi" = əlavə olunan abunəliklər, "qeydiyyat" = abunəliyin `createdAt`-i). `imported` (Excel) abunəlik tarixçəsi olmadığı üçün `UNAVAILABLE` qaytarır — demo fallback yoxdur. Mənbə müqaviləsi: [SUBSCRIPTION_ANALYTICS.md §6](SUBSCRIPTION_ANALYTICS.md#6-backend-inteqrasiyası).
 
 ```ts
 LifecycleQuery = {

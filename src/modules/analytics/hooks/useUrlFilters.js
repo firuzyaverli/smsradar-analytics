@@ -12,34 +12,26 @@ const STORAGE_PREFIX = 'smsradar-analytics:filters:'
  */
 export function useUrlFilters(page) {
   const [params, setParams] = useSearchParams()
-  const { filters, dropped } = useMemo(() => parseFilters(page, params), [page, params])
+  // Opened without page filters (only the global `dataset` or nothing) → this page's last filters.
+  // Used from the first render: the page must not load once with the defaults and then again.
+  const restored = useMemo(() => restoredQuery(page, params), [page, params])
+  const { filters, dropped } = useMemo(
+    () => parseFilters(page, restored !== null ? new URLSearchParams(restored) : params),
+    [page, params, restored],
+  )
   const canonical = useMemo(() => serializeFilters(filters).toString(), [filters])
 
   useEffect(() => {
-    // Opened without page filters (only the global `dataset` or nothing) → restore this page's last filters.
-    if ([...params.keys()].every((k) => k === 'dataset')) {
-      const saved = readSaved(page)
-      if (saved) {
-        const restoredFilters = parseFilters(page, new URLSearchParams(saved)).filters
-        const next = { ...restoredFilters, dataset: filters.dataset }
-        // A date range chosen for another dataset is not carried over.
-        if (restoredFilters.dataset !== filters.dataset) {
-          delete next.from
-          delete next.to
-        }
-        const restored = serializeFilters(next).toString()
-        if (restored !== params.toString()) {
-          setParams(new URLSearchParams(restored), { replace: true })
-          return
-        }
-      }
+    if (restored !== null && restored !== params.toString()) {
+      setParams(new URLSearchParams(restored), { replace: true })
+      return
     }
     if (dropped.length > 0 || params.toString() !== canonical) {
       setParams(new URLSearchParams(canonical), { replace: true })
       return
     }
     writeSaved(page, canonical)
-  }, [page, params, dropped, canonical, filters.dataset, setParams])
+  }, [page, params, restored, dropped, canonical, setParams])
 
   const setFilters = useCallback(
     (patch, options = {}) => {
@@ -59,6 +51,22 @@ export function useUrlFilters(page) {
   )
 
   return { filters, setFilters }
+}
+
+/** The saved query to restore when the URL has no page filters; null when there is none. */
+function restoredQuery(page, params) {
+  if (![...params.keys()].every((k) => k === 'dataset')) return null
+  const saved = readSaved(page)
+  if (!saved) return null
+  const { dataset } = parseFilters(page, params).filters
+  const restoredFilters = parseFilters(page, new URLSearchParams(saved)).filters
+  const next = { ...restoredFilters, dataset }
+  // A date range chosen for another dataset is not carried over.
+  if (restoredFilters.dataset !== dataset) {
+    delete next.from
+    delete next.to
+  }
+  return serializeFilters(next).toString()
 }
 
 function readSaved(page) {

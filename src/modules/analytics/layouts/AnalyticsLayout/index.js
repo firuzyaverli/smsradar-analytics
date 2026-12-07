@@ -1,14 +1,12 @@
 import { BarChart3, Menu, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router'
-import { PageLoader } from '../../components'
+import { LoadingGate } from '../../components'
 import { useAuth } from '../../permissions'
 import { preloadPages } from '../../routes/lazyPages'
 import { AnalyticsSidebar } from '../AnalyticsSidebar'
 
 const COLLAPSE_KEY = 'smsradar-analytics:ui:sidebarCollapsed'
-/** How long the section-switch loading is shown (ms). */
-const TAB_SWITCH_MS = 400
 
 function readCollapsed() {
   try {
@@ -30,16 +28,6 @@ export function AnalyticsLayout() {
   const drawerRef = useRef(null)
   const menuButtonRef = useRef(null)
   const { pathname } = useLocation()
-  // Section (tab) switch: show a short loading state before the new page renders.
-  // Only the path counts — filter/search-param changes inside a page do not trigger it.
-  const [shownPath, setShownPath] = useState(pathname)
-  const switching = shownPath !== pathname
-
-  useEffect(() => {
-    if (!switching) return
-    const id = setTimeout(() => setShownPath(pathname), TAB_SWITCH_MS)
-    return () => clearTimeout(id)
-  }, [switching, pathname])
 
   const toggleCollapsed = useCallback(() => {
     setCollapsed((c) => {
@@ -152,7 +140,10 @@ export function AnalyticsLayout() {
         }`}
       >
         <div className="flex flex-col gap-[var(--layout-gap)] p-4 md:p-[var(--layout-content-padding)]">
-          {switching ? <PageLoader /> : <Outlet />}
+          {/* Section open / switch: one page loader until every load of the new page is done. */}
+          <LoadingGate gateKey={pathname} className="flex flex-col gap-[var(--layout-gap)]">
+            <Outlet />
+          </LoadingGate>
         </div>
       </main>
     </div>
