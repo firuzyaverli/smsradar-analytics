@@ -1,7 +1,7 @@
 import { BarChart3, Menu, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router'
-import { LoadingSkeleton } from '../../components'
+import { PageLoader } from '../../components'
 import { useAuth } from '../../permissions'
 import { preloadPages } from '../../routes/lazyPages'
 import { AnalyticsSidebar } from '../AnalyticsSidebar'
@@ -152,7 +152,7 @@ export function AnalyticsLayout() {
         }`}
       >
         <div className="flex flex-col gap-[var(--layout-gap)] p-4 md:p-[var(--layout-content-padding)]">
-          {switching ? <LoadingSkeleton rows={4} label="Səhifə yüklənir…" /> : <Outlet />}
+          {switching ? <PageLoader /> : <Outlet />}
         </div>
       </main>
     </div>

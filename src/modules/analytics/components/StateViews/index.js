@@ -1,4 +1,4 @@
-import { AlertTriangle, Ban, Inbox, RotateCw } from 'lucide-react'
+import { AlertTriangle, Ban, Inbox, Loader2, RotateCw } from 'lucide-react'
 import { MESSAGES } from '../../registry/labels'
 
 function StateFrame({ icon, title, description, action, tone }) {
@@ -53,6 +53,21 @@ export function ErrorState({ onRetry, ...props }) {
         )
       }
     />
+  )
+}
+
+/** Whole-page loading (section switch): a visible spinner card, not page-coloured skeleton rows. */
+export function PageLoader({ label = 'Səhifə yüklənir…' }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+      className="flex min-h-[320px] flex-col items-center justify-center gap-3 rounded-[var(--radius-card)] border border-border bg-card p-8"
+    >
+      <Loader2 size={32} className="animate-spin text-primary" aria-hidden="true" />
+      <span className="text-body text-text-secondary">{label}</span>
+    </div>
   )
 }
 
