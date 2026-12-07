@@ -1,0 +1,272 @@
+/**
+ * Metric registry / data dictionary (documented in docs/analytics/SERVICE_API.md).
+ * Mock definitions — every business meaning still needs backend confirmation.
+ */
+
+export const METRIC_GROUPS = ['subscriptions', 'customers', 'users', 'vehicles', 'subscriptionEvents', 'charges']
+
+const BOTH = ['demo', 'imported']
+const DEMO_ONLY = ['demo']
+
+const SUBSCRIPTION_SERVICES = [
+  { service: 'VEHICLES', prefix: 'vehicles', label: 'Avtomobillər', excelLabels: ['Avtomobillərin sayı'] },
+  { service: 'PREMIUM', prefix: 'premium', label: 'Premium', excelLabels: ['Premium userlərin sayı'] },
+  { service: 'EXAM', prefix: 'exam', label: 'İmtahan', excelLabels: ['İmtahan sayı'] },
+  {
+    service: 'LICENSES',
+    prefix: 'licenses',
+    label: 'Vəsiqələr',
+    excelLabels: ['Sürücülük vəsiqəsinin sayı'],
+  },
+]
+
+const subscriptionSnapshots = SUBSCRIPTION_SERVICES.flatMap(({ service, prefix, label, excelLabels }) => [
+  {
+    key: `${prefix}_active`,
+    label: `${label} — aktiv abunəliklər`,
+    group: 'subscriptions',
+    type: 'SNAPSHOT',
+    unit: 'SUBSCRIPTION',
+    service,
+    availableIn: BOTH,
+    excel: { labels: excelLabels, column: 'active' },
+    description: 'Günün sonuna ACTIVE statusunda olan abunəliklər.',
+  },
+  {
+    key: `${prefix}_inactive`,
+    label: `${label} — deaktiv abunəliklər`,
+    group: 'subscriptions',
+    type: 'SNAPSHOT',
+    unit: 'SUBSCRIPTION',
+    service,
+    // Excel has no "Deaktiv" column; total − active is NOT a valid derivation (other statuses exist).
+    availableIn: DEMO_ONLY,
+    description: 'Günün sonuna Deaktiv və ya Ləğv edilib (silinmiş) statusunda olan abunəliklər.',
+  },
+  {
+    key: `${prefix}_total`,
+    label: `${label} — ümumi abunəliklər`,
+    group: 'subscriptions',
+    type: 'SNAPSHOT',
+    unit: 'SUBSCRIPTION',
+    service,
+    availableIn: BOTH,
+    excel: { labels: excelLabels, column: 'total' },
+    description: 'Günün sonuna mövcud olan bütün statuslarda abunəliklər.',
+  },
+])
+
+export const METRICS = [
+  ...subscriptionSnapshots,
+  {
+    key: 'card_customers_total',
+    label: 'Kart müştəriləri',
+    group: 'customers',
+    type: 'SNAPSHOT',
+    unit: 'USER',
+    availableIn: BOTH,
+    excel: { labels: ['Kart müştərilərinin sayı'], column: 'total' },
+    description: 'Günün sonuna qədər kart əlavə etmiş distinct istifadəçilər (sonradan silsələr də).',
+  },
+  {
+    key: 'accident_history_azn3',
+    label: 'Qəza tarixçəsi — 3 AZN',
+    group: 'customers',
+    type: 'SNAPSHOT',
+    unit: 'USER',
+    availableIn: DEMO_ONLY,
+    description: 'Günün sonuna qeydiyyatda olan, 3 AZN-lik Qəza tarixçəsi paketi olan istifadəçilər.',
+  },
+  {
+    key: 'accident_history_azn6',
+    label: 'Qəza tarixçəsi — 6 AZN',
+    group: 'customers',
+    type: 'SNAPSHOT',
+    unit: 'USER',
+    availableIn: DEMO_ONLY,
+    description: 'Günün sonuna qeydiyyatda olan, 6 AZN-lik Qəza tarixçəsi paketi olan istifadəçilər.',
+  },
+  {
+    key: 'accident_history_total',
+    label: 'Qəza tarixçəsi — cəmi (3 + 6 AZN)',
+    group: 'customers',
+    type: 'SNAPSHOT',
+    unit: 'USER',
+    availableIn: BOTH,
+    excel: { labels: ['Qəza tarixçəsi sayı'], column: 'total' },
+    description: '3 AZN + 6 AZN paketli istifadəçilərin cəmi (Excel-də "Qəza tarixçəsi sayı").',
+  },
+  {
+    key: 'lottery_chances_total',
+    label: 'Loto şansları',
+    group: 'customers',
+    type: 'SNAPSHOT',
+    unit: 'CHANCE',
+    availableIn: BOTH,
+    excel: { labels: ['Şans sayı', 'Shans sayi'], column: 'total' },
+    description: 'Gün sonuna mövcud şanslar.',
+  },
+  {
+    key: 'premium_exam_active_users',
+    label: 'Premium + İmtahan aktiv',
+    group: 'customers',
+    type: 'SNAPSHOT',
+    unit: 'USER',
+    availableIn: BOTH,
+    // Approved (Phase 0 Q2): value is in the "Hamısı" column of the Excel file.
+    excel: { labels: ['Premium + İmtahan aktiv'], column: 'total' },
+    description: 'Premium və İmtahan abunəliyi eyni anda aktiv olan distinct istifadəçilər (iki sayın cəmi deyil).',
+  },
+  {
+    key: 'users_total',
+    label: 'Ümumi istifadəçilər',
+    group: 'users',
+    type: 'SNAPSHOT',
+    unit: 'USER',
+    availableIn: DEMO_ONLY,
+    description: 'Günün sonuna qeydiyyatda olan bütün istifadəçilər (İstifadəçilər siyahısı ilə eyni).',
+  },
+  {
+    key: 'new_users',
+    label: 'Yeni istifadəçilər',
+    group: 'users',
+    type: 'FLOW',
+    unit: 'USER',
+    availableIn: DEMO_ONLY,
+    description: 'İlk uğurlu qeydiyyat.',
+  },
+  {
+    key: 'vehicle_additions',
+    label: 'Yeni avtomobil əlavələri',
+    group: 'vehicles',
+    type: 'FLOW',
+    unit: 'EVENT',
+    availableIn: DEMO_ONLY,
+    description: 'SMSRadar qarajına uğurlu əlavə (dövlət qeydiyyatı deyil).',
+  },
+  {
+    key: 'unique_vehicle_users',
+    label: 'Avtomobil əlavə edən unikal istifadəçilər',
+    group: 'vehicles',
+    type: 'UNIQUE_FLOW',
+    unit: 'USER',
+    availableIn: DEMO_ONLY,
+    description: 'İnterval üzrə distinct User ID.',
+  },
+  {
+    key: 'unique_vehicles_added',
+    label: 'Unikal avtomobillər',
+    group: 'vehicles',
+    type: 'UNIQUE_FLOW',
+    unit: 'VEHICLE',
+    availableIn: DEMO_ONLY,
+    description: 'İnterval üzrə distinct Vehicle ID (DQN deyil).',
+  },
+  {
+    key: 'new_subscriptions',
+    label: 'Yeni abunəliklər',
+    group: 'subscriptionEvents',
+    type: 'FLOW',
+    unit: 'SUBSCRIPTION',
+    availableIn: DEMO_ONLY,
+    description: 'Yeni Subscription ID üzrə yaradılma.',
+  },
+  {
+    key: 'activated_subscriptions',
+    label: 'Aktivləşən abunəliklər',
+    group: 'subscriptionEvents',
+    type: 'FLOW',
+    unit: 'EVENT',
+    availableIn: DEMO_ONLY,
+    description: 'Qeyri-ACTIVE → ACTIVE keçidləri (ilk aktivləşmə və reaktivasiya).',
+  },
+  {
+    key: 'deactivated_subscriptions',
+    label: 'Deaktiv olan abunəliklər',
+    group: 'subscriptionEvents',
+    type: 'FLOW',
+    unit: 'EVENT',
+    availableIn: DEMO_ONLY,
+    description: 'ACTIVE → qeyri-ACTIVE keçidləri.',
+  },
+  {
+    key: 'reactivated_subscriptions',
+    label: 'Yenidən aktivləşən abunəliklər',
+    group: 'subscriptionEvents',
+    type: 'FLOW',
+    unit: 'EVENT',
+    availableIn: DEMO_ONLY,
+    description: 'Əvvəllər aktiv olmuş abunəliyin təkrar aktivləşməsi.',
+  },
+  {
+    key: 'charge_attempts',
+    label: 'Charge cəhdləri',
+    group: 'charges',
+    type: 'FLOW',
+    unit: 'TRANSACTION',
+    availableIn: DEMO_ONLY,
+    description: 'Transaction ID üzrə dedupe edilmiş cəhdlər.',
+  },
+  {
+    key: 'successful_charges',
+    label: 'Uğurlu charge-lar',
+    group: 'charges',
+    type: 'FLOW',
+    unit: 'TRANSACTION',
+    availableIn: DEMO_ONLY,
+    description: 'SUCCESS statuslu cəhdlər.',
+  },
+  {
+    key: 'failed_charges',
+    label: 'Uğursuz charge-lar',
+    group: 'charges',
+    type: 'FLOW',
+    unit: 'TRANSACTION',
+    availableIn: DEMO_ONLY,
+    description: 'FAILED statuslu cəhdlər.',
+  },
+  {
+    key: 'unique_charged_subscriptions',
+    label: 'Uğurla charge olunan unikal abunəliklər',
+    group: 'charges',
+    type: 'UNIQUE_FLOW',
+    unit: 'SUBSCRIPTION',
+    availableIn: DEMO_ONLY,
+    description: 'Yalnız SUCCESS cəhdlər üzrə distinct Subscription ID.',
+  },
+]
+
+const BY_KEY = new Map(METRICS.map((m) => [m.key, m]))
+
+export function getMetric(key) {
+  return BY_KEY.get(key)
+}
+
+export function isMetricAvailable(key, dataset) {
+  return BY_KEY.get(key)?.availableIn.includes(dataset) ?? false
+}
+
+/**
+ * Normalizes an Excel row label for registry matching (spec §11):
+ * trims, collapses whitespace, normalizes spacing around "+", Azerbaijani-aware lowercasing,
+ * and folds dotted/dotless i (İ/I/ı/i) so "İmtahan sayı" and "Imtahan sayi" match.
+ * Other spelling variants (e.g. "Shans" vs "Şans") are explicit aliases, not fuzzy matches.
+ */
+export function normalizeMetricLabel(raw) {
+  return raw
+    .normalize('NFC')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/\s*\+\s*/g, ' + ')
+    .toLocaleLowerCase('az')
+    .replace(/̇/g, '')
+    .replace(/ı/g, 'i')
+}
+
+/** Finds the metric for an Excel row label + column. Returns undefined for unknown labels/columns. */
+export function findMetricByExcelLabel(label, column) {
+  const normalized = normalizeMetricLabel(label)
+  return METRICS.find(
+    (m) => m.excel?.column === column && m.excel.labels.some((l) => normalizeMetricLabel(l) === normalized),
+  )
+}

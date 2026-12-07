@@ -1,0 +1,163 @@
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { createTestService, renderApp } from '@/test/renderApp'
+import { MESSAGES } from '../registry/labels'
+
+const search = (router) => router.state.location.search
+
+describe('routes and layout', () => {
+  it('redirects / to the dashboard', async () => {
+    const { router } = renderApp({ path: '/' })
+    await screen.findByRole('heading', { name: 'Ümumi panel' })
+    expect(router.state.location.pathname).toBe('/analytics/dashboard')
+  })
+
+  it.each([
+    ['/analytics/dashboard', 'Ümumi panel'],
+    ['/analytics/users', 'Ümumi statistika'],
+    ['/analytics/subscriptions', 'Abunəliklər'],
+    ['/analytics/subscription-analytics', 'Abunəlik analitikası'],
+  ])('%s opens with the active sidebar item', async (path, title) => {
+    renderApp({ path })
+    expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument()
+    const active = screen.getAllByRole('link', { current: 'page' })
+    expect(active.length).toBeGreaterThan(0)
+    expect(active.every((a) => a.getAttribute('href')?.startsWith(path))).toBe(true)
+  })
+
+  it.each([
+    ['/analytics/charges', 'Charge əməliyyatları'],
+    ['/analytics/vehicles', 'Avtomobillər'],
+  ])('%s still opens by URL but has no sidebar item', async (path, title) => {
+    renderApp({ path })
+    expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument()
+    expect(screen.queryAllByRole('link', { current: 'page' })).toEqual([])
+    expect(screen.queryByRole('link', { name: title })).toBeNull()
+  })
+
+  it('unknown routes show 404, no extra sections exist', async () => {
+    renderApp({ path: '/analytics/finance' })
+    expect(await screen.findByRole('heading', { name: MESSAGES.notFound })).toBeInTheDocument()
+  })
+
+  it('/analytics/statistics (old Gündəlik statistika) redirects to Ümumi statistika', async () => {
+    const { router } = renderApp({ path: '/analytics/statistics' })
+    expect(await screen.findByRole('heading', { name: 'Ümumi statistika' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/analytics/users')
+    expect(screen.queryByRole('link', { name: 'Gündəlik statistika' })).toBeNull()
+  })
+
+  it.each(['/analytics/dashboard', '/analytics/subscriptions', '/analytics/vehicles'])(
+    '%s: date fields start empty (whole DEMO interval up to 03.12.2026, regardless of the real date)',
+    async (path) => {
+      const { router } = renderApp({ path, now: new Date('2027-06-15T10:00:00Z') })
+      expect(await screen.findByLabelText('Başlanğıc tarix')).toBeInTheDocument()
+      expect(screen.queryByText('Cari gün — ilkin məlumat')).toBeNull()
+      expect(screen.getByLabelText('Başlanğıc tarix')).toHaveValue('')
+      expect(screen.getByLabelText('Son tarix')).toHaveValue('')
+      expect(screen.getByLabelText('Tarix seçimi')).toHaveValue('')
+      expect(screen.queryByRole('button', { name: 'Tarixləri sıfırla' })).toBeNull()
+      expect(search(router)).toBe('')
+    },
+  )
+
+  it('each date can be cleared on its own; "Sıfırla" clears both', async () => {
+    const { router } = renderApp({ path: '/analytics/dashboard?from=2026-11-01&to=2026-11-30' })
+    await screen.findByRole('heading', { name: 'Ümumi panel' })
+    expect(screen.getByLabelText('Tarix seçimi')).toHaveValue('custom')
+    fireEvent.click(screen.getByRole('button', { name: 'Başlanğıc tarix — təmizlə' }))
+    await waitFor(() => expect(search(router)).toBe('?to=2026-11-30'))
+    expect(screen.getByLabelText('Başlanğıc tarix')).toHaveValue('')
+    expect(screen.getByLabelText('Son tarix')).toHaveValue('30.11.2026')
+    fireEvent.click(screen.getByRole('button', { name: 'Tarixləri sıfırla' }))
+    await waitFor(() => expect(search(router)).toBe(''))
+    expect(screen.getByLabelText('Son tarix')).toHaveValue('')
+    expect(screen.getByLabelText('Tarix seçimi')).toHaveValue('')
+  })
+
+  it('invalid URL parameters are replaced by defaults', async () => {
+    const { router } = renderApp({ path: '/analytics/dashboard?from=2026-02-30&to=x&dataset=evil&perm=admin' })
+    await screen.findByRole('heading', { name: 'Ümumi panel' })
+    await waitFor(() => expect(search(router)).toBe(''))
+  })
+})
+
+describe('IMPORTED dataset states', () => {
+  it('empty IMPORTED shows the import empty state, no invented range', async () => {
+    renderApp({ path: '/analytics/dashboard?dataset=imported' })
+    expect(await screen.findByText(MESSAGES.importedEmpty)).toBeInTheDocument()
+    expect(screen.getByLabelText('Başlanğıc tarix')).toHaveValue('')
+  })
+
+  it('IMPORTED with empty fields covers the whole dataset; partial days show the banner', async () => {
+    const service = createTestService()
+    await service.importDailyMetrics(
+      [
+        { date: '2026-11-01', metricKey: 'vehicles_total', value: 1352491 },
+        { date: '2026-11-03', metricKey: 'vehicles_total', value: 1351592 },
+        { date: '2026-11-05', metricKey: 'accident_history_total', value: 0 },
+      ],
+      { policy: 'keep' },
+    )
+    renderApp({ path: '/analytics/dashboard?dataset=imported', service })
+    // 01.11–05.11: 02.11 and 04.11 have no values → partial
+    expect(await screen.findByText(MESSAGES.partialRange)).toBeInTheDocument()
+    expect(screen.getByLabelText('Başlanğıc tarix')).toHaveValue('')
+    expect(screen.getByLabelText('Tarix seçimi')).toHaveValue('')
+  })
+
+  it('IMPORTED detail pages are unavailable', async () => {
+    const service = createTestService()
+    await service.importDailyMetrics([{ date: '2026-11-01', metricKey: 'exam_total', value: 1 }], { policy: 'keep' })
+    renderApp({ path: '/analytics/charges?dataset=imported', service })
+    expect(await screen.findByText(MESSAGES.detailUnavailableForDataset)).toBeInTheDocument()
+  })
+
+  it('a manually chosen range without data is not changed', async () => {
+    const service = createTestService()
+    await service.importDailyMetrics([{ date: '2026-11-01', metricKey: 'exam_total', value: 1 }], { policy: 'keep' })
+    const { router } = renderApp({ path: '/analytics/dashboard?dataset=imported&from=2026-10-01&to=2026-10-05', service })
+    expect((await screen.findAllByText(MESSAGES.noDataInRange)).length).toBeGreaterThan(0)
+    expect(search(router)).toBe('?dataset=imported&from=2026-10-01&to=2026-10-05')
+  })
+})
+
+describe('header', () => {
+  it('shows only the product title — no dataset switcher, no user name', async () => {
+    renderApp()
+    await screen.findByRole('heading', { name: 'Ümumi panel' })
+    const header = document.querySelector('header')
+    expect(header?.textContent).toContain('Analytics')
+    expect(screen.queryByLabelText('Məlumat mənbəyi')).toBeNull()
+    expect(screen.queryByText('Demo admin')).toBeNull()
+  })
+})
+
+describe('date preset picker', () => {
+  const pick = (value) => fireEvent.change(screen.getByLabelText('Tarix seçimi'), { target: { value } })
+  const visibleOptions = () =>
+    [...(screen.getByLabelText('Tarix seçimi')).options].filter((o) => !o.hidden).map((o) => o.text)
+
+  it('offers only Bu gün, Dünən, Son 7 gün, Cari ay', async () => {
+    renderApp({ path: '/analytics/dashboard' })
+    await screen.findByRole('heading', { name: 'Ümumi panel' })
+    expect(visibleOptions()).toEqual(['Bu gün', 'Dünən', 'Son 7 gün', 'Cari ay'])
+  })
+
+  it('"Cari ay" applies 01.12–03.12 and stays selected', async () => {
+    const { router } = renderApp({ path: '/analytics/dashboard' })
+    await screen.findByRole('heading', { name: 'Ümumi panel' })
+    pick('currentMonth')
+    // "to" is exclusive: the field holds 04.12 so 03.12 (today) is included
+    await waitFor(() => expect(search(router)).toBe('?from=2026-12-01&to=2026-12-04'))
+    expect(screen.getByLabelText('Tarix seçimi')).toHaveValue('currentMonth')
+  })
+
+  it('a range typed in the from/to fields shows "Xüsusi interval" (not selectable)', async () => {
+    renderApp({ path: '/analytics/dashboard?from=2026-11-03&to=2026-11-09' })
+    await screen.findByRole('heading', { name: 'Ümumi panel' })
+    expect(screen.getByLabelText('Tarix seçimi')).toHaveValue('custom')
+    const custom = [...(screen.getByLabelText('Tarix seçimi')).options].find((o) => o.value === 'custom')
+    expect(custom).toMatchObject({ text: 'Xüsusi interval', disabled: true, hidden: true })
+  })
+})

@@ -1,0 +1,76 @@
+/*
+ * SMSRadar Analytics design tokens — spec §4 fallback values (approved in Phase 0).
+ * When real SMSRadar Admin tokens become available, only this file changes.
+ */
+@theme {
+  --font-sans: 'Inter Variable', Inter, Arial, sans-serif;
+
+  --color-primary: #087c66; /* Phase 5: #0A8F73 → AA contrast (white text 5.1:1, on page 4.8:1) */
+  --color-primary-hover: #06705c;
+  --color-page: #f5f7fa;
+  --color-card: #ffffff;
+  --color-sidebar: #ffffff;
+  --color-text-primary: #1f2937;
+  --color-text-secondary: #6b7280;
+  --color-border: #e5e7eb;
+
+  --color-success: #0a8f73;
+  --color-danger: #dc5555;
+  --color-warning: #d97706;
+  --color-info: #4389d2;
+  --color-unknown: #94a3b8;
+
+  --color-warning-text: #92400e;
+  --color-warning-bg: #fffbeb;
+  --color-warning-border: #fde68a;
+  --color-neutral-text: #6b7280;
+  --color-neutral-bg: #f3f4f6;
+  --color-table-head: #f9fafb;
+  --color-error-text: #b91c1c;
+  --color-error-bg: #fef2f2;
+
+  --text-page-title: 22px;
+  --text-page-title--font-weight: 600;
+  --text-section-title: 16px;
+  --text-section-title--font-weight: 600;
+  --text-card-title: 13px;
+  --text-card-title--font-weight: 500;
+  --text-card-value: 26px;
+  --text-card-value--font-weight: 600;
+  --text-body: 14px;
+  --text-table-header: 13px;
+  --text-table-cell: 13px;
+  --text-caption: 12px;
+
+  --radius-card: 8px;
+  --radius-control: 6px;
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+:root {
+  --layout-sidebar: 240px;
+  --layout-sidebar-collapsed: 64px;
+  --layout-header: 64px;
+  --layout-content-padding: 24px;
+  --layout-card-padding: 20px;
+  --layout-gap: 16px;
+  --control-height: 40px;
+  --table-row-height: 50px;
+  --chart-min-height: 340px;
+
+  /* Sticky / overlay stacking (spec §4) */
+  --z-content: 0;
+  --z-cell: 1;
+  --z-first-column: 2;
+  --z-table-header: 3;
+  --z-table-intersection: 4;
+  --z-toolbar: 10;
+  --z-sidebar: 20;
+  --z-header: 30;
+  --z-dropdown: 40;
+  --z-drawer-overlay: 50;
+  --z-drawer: 51;
+  --z-modal-overlay: 60;
+  --z-modal: 61;
+  --z-toast: 70;
+}
