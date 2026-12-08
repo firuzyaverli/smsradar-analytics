@@ -11,15 +11,15 @@ import { describeFilters } from '../detail/detailModel'
  *   The value is the number of those subscriptions on the day.
  * - only Kart (Kart əlavə edənlər, cumulative up to the day) → "Kart müştərilərinin sayı" / Hamısı.
  * - only Loto şansları → "Shans sayı" / Hamısı (the value is the users' chances, not users).
- * - only Qəza tarixçəsi → its "3 AZN" or "6 AZN" row / Hamısı .
+ * - only Avto hesabat → its "3 AZN" or "6 AZN" row / Hamısı (the value is the sold reports, not users).
  * Anything else → no cell (Set is not possible; the dialog says which filter to choose).
  */
 export function suggestLogTarget(params) {
-  const { vehicles, licenses, exam, premium, card, accident, lottery } = params
+  const { vehicles, licenses, exam, premium, card, report, lottery } = params
   const products = [vehicles, licenses, exam, premium, card].filter(Boolean).length
-  if (lottery) return !products && !accident ? { category: 'CHANCE', column: 'ALL' } : null
-  // Qəza tarixçəsi: 3 AZN and 6 AZN have their own rows; mixed with another product there is no single row.
-  if (accident) return products ? null : { category: accident === 'AZN_6' ? 'ACCIDENT_HISTORY_AZN6' : 'ACCIDENT_HISTORY_AZN3', column: 'ALL' }
+  if (lottery) return !products && !report ? { category: 'CHANCE', column: 'ALL' } : null
+  // Avto hesabat: 3 AZN and 6 AZN have their own rows; mixed with another product there is no single row.
+  if (report) return products ? null : { category: report === 'AZN_6' ? 'AUTO_REPORT_AZN6' : 'AUTO_REPORT_AZN3', column: 'ALL' }
   if (exam && premium && products === 2) return exam === 'ACTIVE' && premium === 'ACTIVE' ? { category: 'PREMIUM_EXAM_ACTIVE', column: 'ALL' } : null
   if (products !== 1) return null
   if (card) return { category: 'CARD_CUSTOMERS', column: 'ALL' }
@@ -39,10 +39,10 @@ export function logTargetProblem(params) {
   const chosen = [
     ...(Object.keys(PRODUCT_LABELS)).filter((k) => params[k]).map((k) => PRODUCT_LABELS[k]),
     ...(params.card ? ['Kart'] : []),
-    ...(params.accident ? ['Qəza tarixçəsi'] : []),
+    ...(params.report ? ['Avto hesabat'] : []),
     ...(params.lottery ? ['Loto şansları'] : []),
   ]
-  if (chosen.length === 0) return 'Sahə seçilməyib. Avtomobillər, Sürücülük vəsiqələri, İmtahan, Premium, Kart, Qəza tarixçəsi və ya Loto şansları filtrlərindən birini seçin.'
+  if (chosen.length === 0) return 'Sahə seçilməyib. Avtomobillər, Sürücülük vəsiqələri, İmtahan, Premium, Kart, Avto hesabat və ya Loto şansları filtrlərindən birini seçin.'
   if (params.exam && params.premium && chosen.length === 2) return 'Premium və İmtahan birlikdə yalnız ikisi də Aktiv olanda Log-a yazılır.'
   if (chosen.length > 1) return `Bir neçə sahə seçilib (${chosen.join(', ')}). Log-a yazmaq üçün yalnız birini saxlayın.`
   const key = (Object.keys(PRODUCT_LABELS)).find((k) => params[k])

@@ -32,7 +32,7 @@ describe('detail pages — table, sort, pagination (spec §12)', () => {
     expect(screen.queryByRole('group', { name: 'Tarix intervalı' })).toBeNull()
     expect(screen.getByRole('group', { name: 'Qeydiyyat tarixi' })).toBeInTheDocument()
     const headers = within(screen.getByTestId('detail-table')).getAllByRole('columnheader').map((h) => h.textContent)
-    expect(headers).toEqual(['User ID', 'Qeydiyyat tarixi', 'Nömrə', 'Avtomobillər', 'Sürücülük vəsiqələri', 'İmtahan', 'Premium', 'Kart', 'Qəza tarixçəsi', 'Loto şansları', 'Operator', 'Status'])
+    expect(headers).toEqual(['User ID', 'Qeydiyyat tarixi', 'Nömrə', 'Avtomobillər', 'Sürücülük vəsiqələri', 'İmtahan', 'Premium', 'Kart', 'Avto hesabat', 'Loto şansları', 'Operator', 'Status'])
     expect(screen.getByRole('columnheader', { name: /Qeydiyyat tarixi/ })).toHaveAttribute('aria-sort', 'descending')
     expect(tableRows()).toHaveLength(20)
     // Masked phones only.
@@ -87,8 +87,8 @@ describe('detail pages — table, sort, pagination (spec §12)', () => {
   }, 15_000)
 
   it('a page beyond the last one falls back to the last page', async () => {
-    const { router } = await openPage(`/analytics/charges?${MONTH}&status=PENDING&page=999`)
-    await waitFor(() => expect(search(router)).not.toContain('page=999'))
+    const { router } = await openPage(`/analytics/charges?${MONTH}&status=PENDING&page=99999`)
+    await waitFor(() => expect(search(router)).not.toContain('page=99999'))
     await waitFor(() => expect(tableRows().length).toBeGreaterThan(0))
   })
 
@@ -154,14 +154,14 @@ describe('page header and tables (all tabs)', () => {
 })
 
 describe('Abunəliklər', () => {
-  it('opens on Avtomobillər: a row per vehicle with User ID, full phone, plate, status; no Qəza tarixçəsi', async () => {
+  it('opens on Avtomobillər: a row per vehicle with User ID, full phone, plate, status; no Avto hesabat', async () => {
     await openPage(`/analytics/subscriptions?${MONTH}`)
     expect(screen.queryByRole('group', { name: 'Görünüş' })).toBeNull()
     expect(screen.queryByRole('button', { name: /^Status —|^Hadisələr$|^İstifadəçi üzrə$/ })).toBeNull()
     expect(screen.getByRole('tab', { name: 'Avtomobillər' })).toHaveAttribute('aria-selected', 'true')
     const headers = within(screen.getByTestId('detail-table')).getAllByRole('columnheader').map((h) => h.textContent)
     expect(headers).toEqual(['User ID', 'Mobil', 'Maşın nömrəsi', 'Status'])
-    expect(screen.queryByLabelText('Qəza tarixçəsi')).toBeNull()
+    expect(screen.queryByLabelText('Avto hesabat')).toBeNull()
     expect(screen.getByLabelText('Maşın nömrəsi')).toBeInTheDocument()
     // no free-text search and no User ID filter on Abunəliklər
     expect(screen.queryByLabelText('Axtarış')).toBeNull()
@@ -211,7 +211,7 @@ describe('availability and permissions', () => {
   })
 
   it('a DEMO range without detail data shows the no-data state', async () => {
-    renderApp({ path: '/analytics/vehicles?from=2026-05-01&to=2026-05-05' })
+    renderApp({ path: '/analytics/vehicles?from=2025-05-01&to=2025-05-05' })
     expect(await screen.findByText(MESSAGES.noDataInRange)).toBeInTheDocument()
   })
 
@@ -345,8 +345,8 @@ describe('İstifadəçilər — Set → Log sheet', () => {
   }, 20_000)
 
   it.each([
-    ['status=ACTIVE', 'no Premium / İmtahan / Qəza tarixçəsi filter'],
-    ['exam=ACTIVE&accident=AZN_3', 'İmtahan + Qəza tarixçəsi together'],
+    ['status=ACTIVE', 'no Premium / İmtahan / Avto hesabat filter'],
+    ['exam=ACTIVE&report=AZN_3', 'İmtahan + Avto hesabat together'],
   ])('%s (%s): no Log row matches — Set is disabled and the dialog says why', async (query) => {
     const service = createTestService()
     await openPage(`/analytics/users?regTo=2026-12-01&${query}`, { service })
@@ -377,17 +377,18 @@ describe('İstifadəçilər — Set → Log sheet', () => {
     expect(await service.listLogCells('demo')).toMatchObject([{ category: 'VEHICLES', column, date: '2026-11-30' }])
   }, 20_000)
 
-  it('Qəza tarixçəsi 3 AZN filter → written to "Qəza tarixçəsi — 3 AZN / Hamısı"', async () => {
+  it('Avto hesabat 3 AZN filter → "Avto hesabat — 3 AZN / Hamısı" = the 3 AZN reports sold by the day', async () => {
     const service = createTestService()
-    await openPage(`/analytics/users?regTo=2026-12-01&accident=AZN_3`, { service })
+    await openPage(`/analytics/users?regTo=2026-12-01&report=AZN_3`, { service })
     fireEvent.click(screen.getByRole('button', { name: 'Set' }))
     const dialog = await screen.findByRole('dialog', { name: 'Set — nəticəni Log-a yaz' })
-    expect(within(dialog).getByTestId('set-target')).toHaveTextContent('Qəza tarixçəsi — 3 AZN — Hamısı')
+    expect(within(dialog).getByTestId('set-target')).toHaveTextContent('Avto hesabat — 3 AZN — Hamısı')
     const save = within(dialog).getByRole('button', { name: 'Set et' })
     await waitFor(() => expect(save).toBeEnabled())
     fireEvent.click(save)
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(await service.listLogCells('demo')).toMatchObject([{ category: 'ACCIDENT_HISTORY_AZN3', column: 'ALL', date: '2026-11-30' }])
+    const metric = (await service.getDailyMetrics({ dataset: 'demo', from: '2026-11-30', to: '2026-11-30', metricKeys: ['auto_report_azn3'] })).data[0].value
+    expect(await service.listLogCells('demo')).toMatchObject([{ category: 'AUTO_REPORT_AZN3', column: 'ALL', date: '2026-11-30', value: metric }])
   }, 20_000)
 
   it('Log tab: empty template; Excel export; clearing a day', async () => {

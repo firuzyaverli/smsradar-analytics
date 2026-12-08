@@ -14,8 +14,11 @@ export const PRESET_LABELS = {
   custom: 'Xüsusi interval',
 }
 
-/** First day of the DEMO dataset (mock interval start). */
-export const DEMO_START_DATE = '2026-06-01'
+/**
+ * First day of the DEMO dataset (mock interval start). 01.01.2026 (was 01.06.2026, user decision
+ * 08.12.2026): the Ümumi panel's monthly charts cover the last 12 months, each with its own data.
+ */
+export const DEMO_START_DATE = '2026-01-01'
 
 /**
  * DEMO reference date = the DEMO dataset's last day: today (Asia/Baku) when the app loads, so the

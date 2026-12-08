@@ -5,7 +5,7 @@ Tarix: 04.12.2026. Bu sənəd panelin cari vəziyyətini təsvir edir. Backend �
 ## Ümumi
 
 - Frontend-only admin panel. Bütün məlumat `AnalyticsService` üzərindən gəlir. UI mock-u birbaşa oxumur.
-- **DEMO** dataset: seed-li mock, 01.06.2026 – bu gün (Bakı vaxtı, proqram açılan an). Eyni gün üçün deterministikdir; testlər bu günü 03.12.2026-ya sabitləyir (`src/test/setup.js`). Gündəlik göstəricilər, istifadəçilər, abunəliklər və ödənişlər bir-birinə bağlıdır, ona görə səhifələr arası rəqəmlər üst-üstə düşür.
+- **DEMO** dataset: seed-li mock, 01.01.2026 – bu gün (Bakı vaxtı, proqram açılan an). Eyni gün üçün deterministikdir; testlər bu günü 03.12.2026-ya sabitləyir (`src/test/setup.js`). Gündəlik göstəricilər, istifadəçilər, abunəliklər və ödənişlər bir-birinə bağlıdır, ona görə səhifələr arası rəqəmlər üst-üstə düşür.
 - Backend qoşulanda yalnız servis adapteri dəyişir: [SERVICE_API.md](SERVICE_API.md).
 - Bütün tarixlər Asia/Baku təqvim günüdür.
 
@@ -27,7 +27,7 @@ Tarix: 04.12.2026. Bu sənəd panelin cari vəziyyətini təsvir edir. Backend �
 | Kart müştəriləri | Son günə qədər kart əlavə edənlər (kumulyativ) |
 | Loto şansları | Son günə qədər uğurlu Premium ödənişlərinin sayı |
 | Premium + İmtahan aktiv | Son gündə hər ikisi aktiv olan istifadəçilər |
-| Qəza tarixçəsi | 3 AZN / 6 AZN paketi olan istifadəçilər |
+| Avto hesabat | İnterval ərzində hesabat ödəniş cəhdləri: Uğurlu / Uğursuz / Cəmi cəhd. Klik — Abunəlik analitikası → Avto hesabat |
 | Ümumi istifadəçilər | Son günə qədər qeydiyyatdan keçənlər |
 | Yeni istifadəçilər | İnterval ərzində qeydiyyatdan keçənlər |
 | Yeni avtomobil əlavələri | İnterval ərzində əlavə olunan avtomobillər |
@@ -35,9 +35,25 @@ Tarix: 04.12.2026. Bu sənəd panelin cari vəziyyətini təsvir edir. Backend �
 
 Kartlar uyğun detal səhifəsini eyni filtrlərlə açır. Qrafiklər kartların altındadır.
 
+**Qrafiklər = kartlar aylar üzrə** (08.12.2026): hər kartın öz qrafiki var, kartların sırası ilə. Hər qrafik kartla eyni metrikləri, adları və qaydaları istifadə edir (`metricValue`, `pages/Dashboard/cardCharts.js`). Aylar intervalın son gününədək son 12 təqvim ayıdır (datanın ilk ayından). Hover-də həmin ayın adı və kartdakı rəqəmlər görünür.
+- **Vəziyyət kartları** ("… vəziyyəti": Avtomobillər, Premium, İmtahan, Vəsiqələr, Kart müştəriləri, Loto şansları, Premium + İmtahan aktiv, Ümumi istifadəçilər): sütun = **ayın son günündəki** dəyər. Son ayın sütunu intervalın son günüdür, yəni kartla eynidir. Xidmət qrafiklərində Aktiv / Deaktiv abunəliklər üst-üstə, hover-də Ümumi abunəliklər, Aktiv və Deaktiv. Ümumi istifadəçilər qrafikində (09.12.2026) Aktiv / Deaktiv istifadəçilər üst-üstə, hover-də Ümumi, Aktiv və Deaktiv; Deaktiv = ayın sonuna hesabı silinmiş (Silinib), Aktiv = Ümumi − Deaktiv.
+- **İnterval kartları** (Avto hesabat, Yeni istifadəçilər, Yeni avtomobil əlavələri, Aktivləşən və Deaktiv olan abunəliklər): sütun = **ayın cəmi**; interval 1 yanvardan başlayanda 12 ayın cəmi kartdakı rəqəmdir. Avto hesabat: Uğurlu / Uğursuz üst-üstə, hover-də Cəmi cəhd.
+- Bitməmiş ay hover-də "Ay hələ bitməyib — <gün> vəziyyəti" / "— <gün>-dək" ilə qeyd olunur. Günü olmayan ay "—" göstərir (kartdakı kimi əvvəlki günə keçid yoxdur), qrafik PARTIAL olur.
+- Hər qrafikin öz rəngi var, kartın ikon tonuna yaxın (`CARD_CHART_COLORS`, `charts/palette.js`). İki hissəli qrafiklərdə Aktiv həmin rəngin tünd, Deaktiv isə açıq çalarıdır. Avto hesabatda Uğurlu yaşıl, Uğursuz çəhrayıdır.
+- Mənbə: `getDailyMetrics` (kartlarla eyni), ona görə Excel (`imported`) datasında Excel-də olan metriklər üzrə qrafiklər də göstərilir; yalnız DEMO-da olan hissələr düşür.
+
+Bunlardan sonra iki hadisə qrafiki qalır (`getDashboardMonthly`, ayın öz hadisələri, yalnız DEMO):
+
+| Qrafik | Göstərici |
+|---|---|
+| Abunəlik statusları və əməliyyatları | Statuslar — son günün dairəvi diaqramı; Əməliyyatlar — seçilmiş xidmətin aylıq aktiv olan (Yeni / Qayıdan) və deaktiv olan (Silinib / Balans yoxdur) abunəlikləri |
+| Charge əməliyyatları | **Müvəqqəti gizlədilib** (08.12.2026, kodda şərhə alınıb: `pages/Dashboard/index.js`). Uğurlu / Uğursuz charge cəhdləri |
+
+Testlər: `pages/Dashboard/cardCharts.test.js` (son ay = kart, ay sonu dəyəri, ayların cəmi = interval kartı), `services/dashboardMonthly.test.js` (hadisələrin ay cəmi = gündəlik göstəricilər).
+
 Statusların birləşdirilməsi (biznes qaydası):
-- **Deaktiv** = Deaktiv + Ləğv edilib (deaktiv edilən abunəlik avtomatik silinir). Kartlardakı "Deaktiv abunəliklər", xətt qrafiklərindəki "Deaktiv" və dairəvi diaqram bu qaydanı istifadə edir.
-- Dairəvi diaqramda **Gözləmədə** ayrıca göstərilmir, **Balans yoxdur** ilə birləşdirilir. Diaqramda Aktiv, Balans yoxdur, Deaktiv (və olarsa Naməlum) qalır.
+- **Deaktiv** = Deaktiv + Ləğv edilib (deaktiv edilən abunəlik avtomatik silinir). Kartlardakı "Deaktiv abunəliklər", aylıq qrafiklərdəki "Silinib" və dairəvi diaqram bu qaydanı istifadə edir.
+- Dairəvi diaqramda **Gözləmədə** ayrıca göstərilmir, **Balans yoxdur** ilə birləşdirilir. Diaqramda yalnız Aktiv, Balans yoxdur, Deaktiv qalır — SMSRadar-da "Naməlum" status yoxdur.
 
 ### Ümumi statistika — `/analytics/users`
 
@@ -47,7 +63,7 @@ Statusların birləşdirilməsi (biznes qaydası):
 |---|---|---|
 | Avtomobillər, Sürücülük vəsiqələri, İmtahan, Premium | Hamısı (filtrsiz), Aktiv, Balans yoxdur, Aktiv + Balans yoxdur | İstifadəçinin o gündəki **real abunəlik statusları**. Bir abunəlik olanda status, bir neçə olanda "2 aktiv / 3" göstərilir |
 | Kart | Kart əlavə edənlər | O günə qədər kart əlavə edənlər, sonradan silsələr də |
-| Qəza tarixçəsi | 3 AZN, 6 AZN | Paketi olanlar |
+| Avto hesabat | 3 AZN, 6 AZN | Həmin paketdən ən azı bir hesabat alanlar. Sütun: "3 AZN × 2 · 6 AZN × 1" |
 | Loto şansları | Loto şansı | Ən azı bir şansı olanlar. Sütun: şans sayı, sıralana bilir |
 | Status | Aktiv, Silinib | Hesab statusu |
 
@@ -62,7 +78,7 @@ Başqa filtr seçilmədikdə, yəni qeydiyyat "başlanğıcdan" seçilmiş gün�
 | Avtomobillər = Aktiv / Aktiv + Balans yoxdur (Set dəyəri) | `vehicles_active` / həmin günün Aktiv + Balans yoxdur abunəlikləri (eyni qayda Vəsiqələr, İmtahan, Premium üçün) |
 | İmtahan = Aktiv + Premium = Aktiv (sətir sayı) | `premium_exam_active_users` |
 | Kart əlavə edənlər | `card_customers_total` |
-| Qəza tarixçəsi 3 / 6 AZN | `accident_history_azn3` / `accident_history_azn6` |
+| Avto hesabat 3 / 6 AZN (satılan hesabatların cəmi) | `auto_report_azn3` / `auto_report_azn6` |
 | Loto şansları cəmi | `lottery_chances_total` |
 | Filtrsiz sətir sayı | `users_total` |
 
@@ -76,13 +92,13 @@ Başqa filtr seçilmədikdə, yəni qeydiyyat "başlanğıcdan" seçilmiş gün�
 | … = **Aktiv + Balans yoxdur** | həmin sətir → **Hamısı** | aktiv və balansı olmayan abunəliklərin sayı (silinənlər və gözləmədə olanlar daxil deyil) |
 | Premium = Aktiv **və** İmtahan = Aktiv | Premium + İmtahan aktiv → Hamısı | istifadəçi sayı |
 | Kart əlavə edənlər | Kart müştərilərinin sayı → Hamısı | istifadəçi sayı |
-| Qəza tarixçəsi 3 / 6 AZN | öz sətri → Hamısı | istifadəçi sayı |
+| Avto hesabat 3 / 6 AZN | öz sətri → Hamısı | satılan hesabatların sayı |
 | Loto şansı | Shans sayı → Hamısı | şansların cəmi |
 
 - Tarix: filtrin son günü. Eyni xanaya yenidən Set edəndə dialoq köhnə dəyəri göstərir və üzərinə yazır.
 - Başqa statuslar (Deaktiv və s.), bir neçə sahənin birlikdə seçilməsi və ya heç bir sahənin seçilməməsi halında Set bağlıdır. Dialoq səbəbi dəqiq yazır.
 - Hesab statusu filtri dəyəri azaldır, amma xananı dəyişmir.
-- Bir sahəli sətirlərdə (Kart, Qəza tarixçəsi, Shans sayı, Premium + İmtahan aktiv) yalnız "Hamısı" var. "Aktiv" xanası "—" kimi göstərilir.
+- Bir sahəli sətirlərdə (Kart, Avto hesabat, Shans sayı, Premium + İmtahan aktiv) yalnız "Hamısı" var. "Aktiv" xanası "—" kimi göstərilir.
 - Log hələlik brauzerdə saxlanılır (IndexedDB). Excel export var.
 
 ### Abunəliklər — `/analytics/subscriptions`
@@ -92,7 +108,7 @@ Başqa filtr seçilmədikdə, yəni qeydiyyat "başlanğıcdan" seçilmiş gün�
 - Digər tablar: hər istifadəçi bir sətir, həmin xidmət üzrə statuslar.
 - Bütün tablarda Mobil **tam nömrə** kimi `994XXXXXXXXX` formatında göstərilir (cədvəl və Excel).
 - Cədvəllərdə yalnız **Aktiv** və **Balans yoxdur** statusunda olan abunəliklər göstərilir. Status filtri: Hamısı / Aktiv / Balans yoxdur. Kartlar bu filtrdən asılı deyil.
-- Qəza tarixçəsi Abunəliklərdə yoxdur, yalnız Ümumi statistikadadır.
+- Avto hesabat Abunəliklərdə yoxdur (abunəlik deyil): Ümumi paneldə, Ümumi statistikada və Abunəlik analitikasının öz tabındadır.
 - Xülasə kartları iki qrupdadır:
   - **Bazadakı vəziyyət** (son gün): Ümumi (silinənlər daxil bütün abunəliklər), Aktiv, Ödəniş gözləyir (Balans yoxdur), Silinib (Deaktiv + Ləğv edilib).
   - **Seçilmiş interval ərzində**: Yeni abunə, Silinən (Deaktiv və ya Ləğv edilib statusuna keçənlər).
@@ -105,9 +121,10 @@ Premium, İmtahan, Avtomobillər və Vəsiqələr abunəliklərinin həyat dövr
 
 - **Sayma vahidi:** Premium / İmtahan — istifadəçi; Avtomobillər / Vəsiqələr — abunəlik (hər maşın / vəsiqə ayrıca sətir, bir istifadəçinin bir neçəsi ola bilər). Bu tablarda "Ümumi abunəliklər", "Hazırda aktiv" = panelin `vehicles_active` / `licenses_active`-i; siyahıda Abunəlik ID və maşın / vəsiqə sütunları, axtarış onlara görə də işləyir.
 
-- **Bütün panellərlə eyni baza** (06.12.2026): eyni istifadəçilər, abunəlik status dəyişiklikləri və ödənişlər. "Hazırda aktiv" = həmin gün Aktiv Premium / İmtahan abunəlikləri, "Ümumi istifadəçilər" = qeydiyyatdan keçənlər (testlə yoxlanılır). 01.06.2026-dan əvvəlki Premium / İmtahan tarixçəsi `mock/history.js`-dədir (vəziyyət tarixi 30.06.2024-dən). Excel (`imported`) üçün hesablanmır.
+- **Bütün panellərlə eyni baza** (06.12.2026): eyni istifadəçilər, abunəlik status dəyişiklikləri və ödənişlər. "Hazırda aktiv" = həmin gün Aktiv Premium / İmtahan abunəlikləri, "Ümumi istifadəçilər" = qeydiyyatdan keçənlər (testlə yoxlanılır). 01.01.2026-dan əvvəlki Premium / İmtahan tarixçəsi `mock/history.js`-dədir (vəziyyət tarixi 31.01.2024-dən). Excel (`imported`) üçün hesablanmır.
 - Real qaydalara uyğundur: çıxış yalnız ödənişlidir, tarixçə tamdır, hər dayanmanın səbəbi var. "Naməlum" kateqoriyası boşdursa göstərilmir.
-- Yuxarıda: **vəziyyət tarixi** (həmin günün sonu, Bakı vaxtı) və yeniləmə. Populyasiya filtri yoxdur: səhifə həmişə bütün istifadəçiləri / abunəlikləri göstərir (köhnə linkdəki `population` parametri atılır). Tablar: Premium, İmtahan, Avtomobillər, Vəsiqələr. Bütün seçimlər URL-dədir.
+- Yuxarıda: **vəziyyət tarixi** (həmin günün sonu, Bakı vaxtı) və yeniləmə. Populyasiya filtri yoxdur: səhifə həmişə bütün istifadəçiləri / abunəlikləri göstərir (köhnə linkdəki `population` parametri atılır). Tablar: Premium, İmtahan, Avtomobillər, Vəsiqələr, Avto hesabat. Bütün seçimlər URL-dədir.
+- **Avto hesabat** tabı: abunəlik deyil, birdəfəlik ödənişdir (maşın tarixçəsi, 3 AZN / 6 AZN). Ödəniş cəhdləri sayılır: Ümumi cəhd = Uğurlu + Uğursuz, Uğurlu = 3 AZN + 6 AZN. İstifadəçi kartları: hesabat alanlar, bir neçə alanlar, cəhd edib ala bilməyənlər. Qrafiklər: aylar üzrə (son 12 ay) və günlər üzrə (ay seçilir), hər ikisində Uğurlu / Uğursuz sütunları paketə görə. Hər rəqəm siyahı açır, Excel export var. Qaydalar: [SUBSCRIPTION_ANALYTICS.md §8](SUBSCRIPTION_ANALYTICS.md#8-avto-hesabat).
 - **Ümumi istifadəçilər** kartı: ümumi say = Hazırda aktiv + Əvvəllər istifadə edib + Heç vaxt qoşulmayıb (faizlə).
 - **6 kart** bir-birinin içindədir, toplanmır: "Ən azı bir dəfə istifadə edənlər" = aktiv + əvvəllər istifadə edib; "Bir dəfə istifadə edib, qayıtmayıb" keçmişlərin, "Qayıdıb yenidən aktiv olanlar" aktivlərin içindəndir. Hər kartın altında bu əlaqə yazılıb.
 - **2 qrafik, hamısı son 12 ay üzrə — ayın içində baş verənlər** (təkrarlananlar birləşdirilib; hover-də yalnız həmin ayın və həmin qrafikin rəqəmləri, tarix yoxdur; aya klik = həmin ayın siyahısı): **aylıq hərəkət** (əsas, tam en: qeydiyyatdan keçən / aktiv olan — yeni, qayıdan / deaktiv olan — səbəbə görə; ay sonu aktiv və dəyişməsi) + kumulativ göstəricilər (tək tarixli, qrafikdən yuxarıda), deaktiv olanlar — neçə dəfə istifadə edib. Müddət bölgülü qrafiklər (nə qədər müddət, fasilə) aylıq görünüşdə məntiqsiz olduğu üçün silinib.
@@ -162,7 +179,7 @@ src/
     services/                 analyticsService.js (DEMO adapter), demoDetail.js, detailQueries.js, types.js (sort açarları), ServiceContext/
       lifecycle/              Abunəlik analitikası: periods.js, durations.js, lifecycle.js, service.js, reconcile.js
     registry/                 enums.js, labels.js (AZ mətnlər), metrics.js (metrik registry), lifecycleMetrics.js (kartlar, qrafiklər)
-    mock/                     generator.js, config.js, prng.js, history.js (01.06.2026-dan əvvəlki abunəlik tarixçəsi)
+    mock/                     generator.js, config.js, prng.js, history.js (01.01.2026-dan əvvəlki abunəlik tarixçəsi)
     storage/                  db.js (IndexedDB: Log, IMPORTED)
     excel/                    workbook.js (ExcelJS, lazy), download.js
     hooks/  utils/  dataset/  routes/  styles/
@@ -185,7 +202,7 @@ src/
 
 ## Testlər
 
-- 28 test faylı, 416 test.
+- 32 test faylı, 467 test.
 - Əsas yoxlamalar:
   - səhifələr arası rəqəm eyniliyi (`routes/consistency.test.js`);
   - Ümumi statistikanın gündəlik göstəricilərlə dəqiq eyniliyi və Set/Log qaydaları (`log/logModel.test.js`, `pages/detail/DetailPages.test.js`);
@@ -194,6 +211,10 @@ src/
 
 ## Son dəyişikliklər
 
+- **Ümumi panel aylar üzrə (08.12.2026):** bütün zaman qrafikləri son 12 ay üzrədir, hər ay öz hadisələri ilə (`getDashboardMonthly`, `pages/Dashboard/monthlyCharts.js`, ortaq köməkçi `charts/monthly.js`). Köhnə gündəlik qrafik kodu (`TimeChart`, `timeChartOptions`, `timeTable`, `build*` funksiyaları) silindi. DEMO bazası 12 ayı əhatə etsin deyə **01.01.2026**-dan başlayır (əvvəl 01.06.2026; bütün panellərin rəqəmləri dəyişdi, eyni bazadan). Generator sürətləndirildi (eyni nəticə): status kodları `Uint8Array`-də, gündəlik saylar yalnız dəyişən abunəliklərlə yenilənir. Testlər `maxWorkers: '25%'` ilə işləyir.
+- **Ümumi panel qrafikləri = kartlar (08.12.2026):** hər kartın öz aylıq qrafiki var (12 kart qrafiki + statuslar = 13 qrafik; Premium + İmtahan aktiv və Charge əməliyyatları qrafikləri müvəqqəti gizlədilib — kodda şərhə alınıb, Premium + İmtahan kartı qalır: `HIDDEN_CARD_CHARTS`). Vəziyyət kartlarında sütun ayın son günündəki dəyərdir, interval kartlarında ayın cəmidir; son ay kartla eynidir. Əvvəlki "ayın hadisələri" qrafikləri (Kart müştəriləri, Loto, Premium + İmtahan, xidmətlər) bu qrafiklərlə əvəz olundu; Avto hesabat qrafiki paket əvəzinə Uğurlu / Uğursuz göstərir. Qrafiklər Excel datasında da işləyir.
+- **"Naməlum" yoxdur (08.12.2026):** SMSRadar-da Naməlum status yoxdur — abunəlik Aktiv, Balans yoxdur və ya Deaktivdir, ödəniş (charge) isə Uğurlu və ya Uğursuzdur. Demo bazadan və filtrlərdən çıxarıldı: charge statusları Gözləmədə / Naməlum, Naməlum platforma, ödəniş metodu, əlavə növü, "Naməlum xəta" və abunəlik statusu. "Charge əməliyyatları" qrafikində yalnız Uğurlu və Uğursuz qalır.
+- **Avto hesabat (08.12.2026):** istifadəçinin sabit paketi əvəzinə **ödəniş cəhdləri** kimi qurulub. Bir istifadəçi bir neçə maşın yoxlaya bilər, uğurlu və uğursuz cəhdlər ayrıca sayılır. Abunəlik analitikasına 5-ci tab əlavə olundu; Ümumi paneldə kart və qrafik interval cəhdlərini göstərir. Metrik açarları `auto_report_*`, Log sətirləri `AUTO_REPORT_*`, URL parametri `report`. Log-da Avto hesabat xanalarının dəyəri satılan hesabatların sayıdır; əvvəl yazılmış günlər yenidən Set edilməlidir.
 - **Avtomobillər / Vəsiqələr (06.12.2026):** Abunəlik analitikasına iki tab əlavə olundu; abunəlik üzrə sayılır (`LIFECYCLE_UNITS`), rəqəmlər paneldəki aktiv / ümumi abunəliklərlə eynidir (testlə yoxlanılır).
 - **Bir baza (06.12.2026):** Abunəlik analitikası ayrıca `lifecycleDemo` bazasından deyil, bütün panellərin istifadə etdiyi bazadan hesablanır (`services/lifecycle/source.js`). Abunəlik hadisələrinə `initiatedBy` (USER / ADMIN / SYSTEM) əlavə olundu; müddəti bitən abunəlik real sistemdəki kimi **Balans yoxdur** olur (əvvəl Deaktiv idi). 01.06.2026-dan əvvəlki Premium / İmtahan tarixçəsi `mock/history.js`-də yaradılır.
 - **Abunəlik analitikası** bölməsi əlavə olundu (menyuda 4-cü bənd, ayrıca `lifecycleDemo` bazası).
@@ -201,7 +222,7 @@ src/
   - "Ümumi istifadəçilər" kartı və kartlar arası əlaqə izahları əlavə olundu.
   - Ümumi hissələrə kiçik əlavələr: `Modal`-da geniş drawer (`size="xl"`), `CategoryBarChart` (uzun etiketlər iki sətrə bölünür), `DonutChart`-da klik (`onSelect`).
   - Mövcud üç səhifənin rəqəmləri dəyişməyib.
-- **Ümumi statistika** (keçmiş "İstifadəçilər" + "Gündəlik statistika"): statuslar abunəliklərdən gəlir; Kart, Loto şansları və Qəza tarixçəsi filtrləri; Set → Log.
+- **Ümumi statistika** (keçmiş "İstifadəçilər" + "Gündəlik statistika"): statuslar abunəliklərdən gəlir; Kart, Loto şansları və Avto hesabat filtrləri; Set → Log.
 - **Abunəliklər:** hər istifadəçi bir sətir, tam nömrə, yalnız Aktiv / Balans yoxdur.
 - **"Son tarix" daxil deyil** qaydası bütün proyektdə tətbiq olunur.
 - Excel import UI-ı silindi; IMPORTED infrastrukturu yalnız servis səviyyəsində qalır.

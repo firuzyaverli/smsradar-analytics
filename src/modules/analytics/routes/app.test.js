@@ -95,7 +95,7 @@ describe('IMPORTED dataset states', () => {
       [
         { date: '2026-11-01', metricKey: 'vehicles_total', value: 1352491 },
         { date: '2026-11-03', metricKey: 'vehicles_total', value: 1351592 },
-        { date: '2026-11-05', metricKey: 'accident_history_total', value: 0 },
+        { date: '2026-11-05', metricKey: 'auto_report_total', value: 0 },
       ],
       { policy: 'keep' },
     )
@@ -117,7 +117,8 @@ describe('IMPORTED dataset states', () => {
     const service = createTestService()
     await service.importDailyMetrics([{ date: '2026-11-01', metricKey: 'exam_total', value: 1 }], { policy: 'keep' })
     const { router } = renderApp({ path: '/analytics/dashboard?dataset=imported&from=2026-10-01&to=2026-10-05', service })
-    expect((await screen.findAllByText(MESSAGES.noDataInRange)).length).toBeGreaterThan(0)
+    // The month charts are not computed from Excel (it has no events).
+    expect((await screen.findAllByText(MESSAGES.metricUnavailableForDataset)).length).toBeGreaterThan(0)
     expect(search(router)).toBe('?dataset=imported&from=2026-10-01&to=2026-10-05')
   })
 })
@@ -161,8 +162,26 @@ describe('date preset picker', () => {
     expect(custom).toMatchObject({ text: 'Xüsusi interval', disabled: true, hidden: true })
   })
 
+  /**
+   * The page loads take longer than the loader's minimum time (400 ms), so they are still running
+   * right after the navigation — without it a slow machine can finish them inside act() and the
+   * loader is already gone when the test looks.
+   */
+  const slowService = () => {
+    const service = createTestService()
+    for (const method of ['getDailyMetrics', 'getUserRegistrations']) {
+      const real = service[method].bind(service)
+      service[method] = async (q) => {
+        const res = await real(q)
+        await new Promise((resolve) => setTimeout(resolve, 600))
+        return res
+      }
+    }
+    return service
+  }
+
   it('section switch: one page loader until every load of the page is done (no card / chart loaders after it)', async () => {
-    const { router } = renderApp()
+    const { router } = renderApp({ service: slowService() })
     const hidden = () => document.querySelector('main [inert]')
     const busy = () => document.querySelectorAll('main [aria-busy="true"], main [data-state="LOADING"]').length
     await waitFor(() => expect(hidden()).toBeNull(), { timeout: 15_000 })
@@ -175,7 +194,7 @@ describe('date preset picker', () => {
   }, 30_000)
 
   it('A → B → A quickly: the page opened again waits for its own loads too', async () => {
-    const { router } = renderApp()
+    const { router } = renderApp({ service: slowService() })
     const hidden = () => document.querySelector('main [inert]')
     const busy = () => document.querySelectorAll('main [aria-busy="true"], main [data-state="LOADING"]').length
     await waitFor(() => expect(hidden()).toBeNull(), { timeout: 15_000 })

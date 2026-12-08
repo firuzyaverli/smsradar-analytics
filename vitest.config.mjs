@@ -28,7 +28,8 @@ export default defineConfig({
     // first test can take well over the 5 s default. Real hangs are still caught.
     testTimeout: 30_000,
     hookTimeout: 30_000,
-    // Half the cores: one worker per core made the dataset builds starve each other (no faster overall).
-    maxWorkers: '50%',
+    // A quarter of the cores: the demo base covers 01.01.2026 – today (08.12.2026), and with half
+    // the cores the per-worker builds starved each other (117 s and first-test timeouts vs 63 s).
+    maxWorkers: '25%',
   },
 })

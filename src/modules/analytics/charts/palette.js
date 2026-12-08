@@ -2,7 +2,7 @@
  * Chart colors (spec §10) with validated ORDER (dataviz validate_palette.js, light surface):
  * - Line (active / inactive / total): green↔red CVD ΔE 7.2 → legal only with secondary
  *   encoding, so "inactive" is always dashed and every chart has a legend + table view.
- * - Charge stack SUCCESS → PENDING → UNKNOWN → FAILED keeps red and amber apart
+ * - Charge stack SUCCESS → FAILED (a charge took the money or not; no other status exists)
  *   (spec order put them adjacent: normal-vision ΔE 10.6 FAIL).
  * - Donut ring ACTIVE → PENDING → NO_BALANCE → INACTIVE → CANCELLED → UNKNOWN (wrap included)
  *   passes CVD (≥ 9.8) and normal-vision (≥ 17.2). Grays are intentional neutral states;
@@ -16,12 +16,10 @@ export const SERIES_COLORS = {
   unknown: '#94A3B8',
 }
 
-export const CHARGE_STACK_ORDER = ['SUCCESS', 'PENDING', 'UNKNOWN', 'FAILED']
+export const CHARGE_STACK_ORDER = ['SUCCESS', 'FAILED']
 
 export const CHARGE_STATUS_COLORS = {
   SUCCESS: SERIES_COLORS.active,
-  PENDING: SERIES_COLORS.pending,
-  UNKNOWN: SERIES_COLORS.unknown,
   FAILED: SERIES_COLORS.inactive,
 }
 
@@ -33,7 +31,6 @@ export const DONUT_STATUS_GROUPS = [
   ['ACTIVE', ['ACTIVE']],
   ['NO_BALANCE', ['NO_BALANCE', 'PENDING']],
   ['INACTIVE', ['INACTIVE', 'CANCELLED']],
-  ['UNKNOWN', ['UNKNOWN']],
 ]
 
 /** NO_BALANCE and CANCELLED have no spec color; chosen to pass the validator (see above). */
@@ -110,4 +107,26 @@ export const END_REASON_COLORS = {
   ADMIN_DEACTIVATED: '#EE7FAC',
   OTHER: '#94A3B8',
   UNKNOWN: LIFECYCLE_UNKNOWN_COLOR,
+}
+
+/**
+ * Ümumi panel: every card's chart has its own hue (user request 08.12.2026 — "hamısı eyni
+ * rəngdədir"), close to the card's icon tone. Two-part charts stack the hue's strong shade
+ * (Aktiv) under its light shade (Deaktiv); the light shades are below 3:1 → legend + table view
+ * give the relief. Avto hesabat keeps a meaning pair: Uğurlu green, Uğursuz rose.
+ */
+export const CARD_CHART_COLORS = {
+  vehicles: ['#2563EB', '#93C5FD'],
+  premium: ['#D97706', '#FCD34D'],
+  exam: ['#7C3AED', '#C4B5FD'],
+  licenses: ['#0D9488', '#5EEAD4'],
+  card_customers: ['#0284C7'],
+  lottery: ['#EA580C'],
+  premium_exam: ['#C026D3'],
+  auto_report: ['#059669', '#F43F5E'],
+  users_total: ['#4F46E5', '#A5B4FC'],
+  new_users: ['#65A30D'],
+  vehicle_additions: ['#0891B2'],
+  activated: ['#16A34A'],
+  deactivated: ['#DC2626'],
 }

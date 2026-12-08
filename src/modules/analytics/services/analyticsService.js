@@ -29,6 +29,8 @@ import {
   userSummary,
   vehicleSummary,
 } from './demoDetail'
+import { createAutoReportService, demoAutoReportSource } from './autoReport/service'
+import { dashboardMonthly } from './dashboardMonthly'
 import { createLifecycleService } from './lifecycle/service'
 import { demoLifecycleSource } from './lifecycle/source'
 
@@ -126,9 +128,12 @@ export function createAnalyticsService(deps) {
 
   // Subscription lifecycle: the same DEMO base (users, status events, charges) as every panel.
   const lifecycle = createLifecycleService({ now: deps.now, source: () => demoLifecycleSource(demoConfig) })
+  // Avto hesabat (one-time reports, not a subscription): the same base's users + report payments.
+  const autoReports = createAutoReportService({ now: deps.now, source: () => demoAutoReportSource(demoConfig) })
 
   return {
     ...lifecycle,
+    ...autoReports,
 
     async getSubscriptionStatusDistribution({ dataset, date, service }) {
       if (dataset !== 'demo' || !isWithin(date, demoConfig.from, demoConfig.to)) return unavailable({})
@@ -149,6 +154,19 @@ export function createAnalyticsService(deps) {
         from,
         to,
       )
+    },
+
+    /**
+     * Ümumi panel monthly charts: the last 12 months up to `to` (its month runs up to it), per
+     * month the events IN that month (see dashboardMonthly.js). DEMO only: Excel has no events.
+     * A `to` after the data's last day is cut there (PARTIAL; `data.to` = the day used); before
+     * the data's first day → UNAVAILABLE.
+     */
+    async getDashboardMonthly({ dataset, to }) {
+      if (dataset !== 'demo' || to < demoConfig.from) return unavailable(null)
+      const ds = demo()
+      const last = to > demoConfig.to ? demoConfig.to : to
+      return { availability: last === to ? 'SUCCESS' : 'PARTIAL', data: dashboardMonthly(ds, last), generatedAt: ds.generatedAt, fetchedAt: fetchedAt() }
     },
 
     async getChargeStatusSeries({ dataset, from, to }) {

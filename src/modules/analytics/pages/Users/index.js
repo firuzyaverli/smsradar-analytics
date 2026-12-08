@@ -2,9 +2,9 @@ import { ListPlus } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { Banner } from '../../components'
 import { useUrlFilters } from '../../hooks/useUrlFilters'
-import { ACCIDENT_HISTORY_PLANS, CARD_FILTERS, LOTTERY_FILTERS, SERVICE_FILTERS, USER_ACCOUNT_STATUSES } from '../../registry/enums'
+import { AUTO_REPORT_PACKAGES, CARD_FILTERS, LOTTERY_FILTERS, SERVICE_FILTERS, USER_ACCOUNT_STATUSES } from '../../registry/enums'
 import {
-  ACCIDENT_HISTORY_PLAN_LABELS,
+  AUTO_REPORT_PACKAGE_LABELS,
   CARD_FILTER_LABELS,
   LOG_CATEGORY_LABELS,
   LOG_COLUMN_LABELS,
@@ -41,7 +41,7 @@ const FIELDS = [
   { kind: 'select', param: 'exam', label: 'İmtahan', options: optionsOf(SERVICE_FILTERS, SERVICE_FILTER_LABELS) },
   { kind: 'select', param: 'premium', label: 'Premium', options: optionsOf(SERVICE_FILTERS, SERVICE_FILTER_LABELS) },
   { kind: 'select', param: 'card', label: 'Kart', options: optionsOf(CARD_FILTERS, CARD_FILTER_LABELS) },
-  { kind: 'select', param: 'accident', label: 'Qəza tarixçəsi', options: optionsOf(ACCIDENT_HISTORY_PLANS, ACCIDENT_HISTORY_PLAN_LABELS) },
+  { kind: 'select', param: 'report', label: 'Avto hesabat', options: optionsOf(AUTO_REPORT_PACKAGES, AUTO_REPORT_PACKAGE_LABELS) },
   { kind: 'select', param: 'lottery', label: 'Loto şansları', options: optionsOf(LOTTERY_FILTERS, LOTTERY_FILTER_LABELS) },
   { kind: 'select', param: 'status', label: 'Status', options: optionsOf(USER_ACCOUNT_STATUSES, USER_ACCOUNT_STATUS_LABELS) },
 ]
@@ -54,7 +54,8 @@ const COLUMNS = [
   { key: 'phone', header: 'Nömrə', nowrap: true, render: (u) => u.maskedPhone },
   ...(['VEHICLES', 'LICENSES', 'EXAM', 'PREMIUM']).map((s) => ({ key: s, header: SERVICE_HEADERS[s], nowrap: true, render: (u) => <ServiceCell list={u.services[s]} /> })),
   { key: 'card', header: 'Kart', nowrap: true, render: (u) => (u.hasCard ? 'Əlavə edilib' : '—') },
-  { key: 'accident', header: 'Qəza tarixçəsi', nowrap: true, render: (u) => accidentText(u) },
+  // Reports bought up to the list's last day, per package.
+  { key: 'report', header: 'Avto hesabat', nowrap: true, render: (u) => reportText(u) },
   // One chance per successful Premium payment, up to the list's last day.
   { key: 'lottery', header: 'Loto şansları', sortKey: 'lotteryChances', align: 'right', nowrap: true, render: (u) => formatNumber(u.lotteryChances) },
   { key: 'operator', header: 'Operator', nowrap: true, render: (u) => OPERATOR_LABELS[u.operator] },
@@ -70,15 +71,18 @@ const EXPORT = {
     { header: 'Nömrə (maskalanmış)', width: 20, value: (u) => u.maskedPhone },
     ...(['VEHICLES', 'LICENSES', 'EXAM', 'PREMIUM']).map((s) => ({ header: SERVICE_HEADERS[s], width: 20, value: (u) => statusesText(u.services[s]) ?? '—' })),
     { header: 'Kart', width: 12, value: (u) => (u.hasCard ? 'Əlavə edilib' : '—') },
-    { header: 'Qəza tarixçəsi', width: 16, value: (u) => accidentText(u) },
+    { header: 'Avto hesabat', width: 18, value: (u) => reportText(u) },
     { header: 'Loto şansları', width: 14, value: (u) => u.lotteryChances },
     { header: 'Operator', width: 12, value: (u) => OPERATOR_LABELS[u.operator] },
     { header: 'Status', width: 10, value: (u) => USER_ACCOUNT_STATUS_LABELS[u.accountStatus] },
   ],
 }
 
-/** Qəza tarixçəsi package of a user; "—" when none was bought. */
-const accidentText = (u) => (u.accidentHistory ? ACCIDENT_HISTORY_PLAN_LABELS[u.accidentHistory] : '—')
+/** Avto hesabat reports a user bought by the day: "3 AZN × 2 · 6 AZN × 1"; "—" when none. */
+const reportText = (u) =>
+  AUTO_REPORT_PACKAGES.filter((p) => u.autoReports[p] > 0)
+    .map((p) => `${AUTO_REPORT_PACKAGE_LABELS[p]} × ${u.autoReports[p]}`)
+    .join(' · ') || '—'
 
 /** Lower bound used when Qeydiyyat tarixi "from" is empty: "from the beginning". */
 const REGISTRATION_EPOCH = '2000-01-01'
@@ -88,13 +92,15 @@ const TABS = [
   ['log', 'Log'],
 ]
 
-/** Log rows whose Set value is a sum (subscriptions / chances) rather than the number of users. */
+/** Log rows whose Set value is a sum (subscriptions / chances / sold reports) rather than the number of users. */
 const SET_SUM_KEY = {
   VEHICLES: 'VEHICLES',
   DRIVING_LICENSES: 'LICENSES',
   EXAM: 'EXAM',
   PREMIUM_USERS: 'PREMIUM',
   CHANCE: 'lotteryChances',
+  AUTO_REPORT_AZN3: 'autoReportAzn3',
+  AUTO_REPORT_AZN6: 'autoReportAzn6',
 }
 
 const setBtn =
@@ -144,7 +150,7 @@ function UsersContent(ctx) {
           EXAM: asEnum(SERVICE_FILTERS, r.params.exam),
           PREMIUM: asEnum(SERVICE_FILTERS, r.params.premium),
         },
-        accidentHistory: asEnum(ACCIDENT_HISTORY_PLANS, r.params.accident),
+        autoReport: asEnum(AUTO_REPORT_PACKAGES, r.params.report),
         card: asEnum(CARD_FILTERS, r.params.card),
         lottery: asEnum(LOTTERY_FILTERS, r.params.lottery),
         accountStatus: asEnum(USER_ACCOUNT_STATUSES, r.params.status),
@@ -153,8 +159,8 @@ function UsersContent(ctx) {
   )
 
   // Set counts the whole filtered list (all pages), not just the visible one.
-  // Service rows count subscriptions (like the daily totals), "Shans sayı" the chances, the
-  // other rows users.
+  // Service rows count subscriptions (like the daily totals), "Shans sayı" the chances,
+  // Avto hesabat the sold reports, the other rows users.
   const setTarget = setRequest ? suggestLogTarget(setRequest.params) : null
   // Keyed by the category string: setTarget is a new object on every render.
   const sumKey = setTarget ? SET_SUM_KEY[setTarget.category] : undefined

@@ -7,7 +7,7 @@ describe('URL query validation', () => {
   it('accepts valid parameters for the page', () => {
     const { filters, dropped } = parse(
       'subscriptions',
-      'dataset=imported&from=2026-11-01&to=2026-11-07&service=PREMIUM&accident=AZN_6&page=2&pageSize=50&sortOrder=asc',
+      'dataset=imported&from=2026-11-01&to=2026-11-07&service=PREMIUM&page=2&pageSize=50&sortOrder=asc',
     )
     expect(dropped).toEqual([])
     expect(filters).toEqual({
@@ -15,7 +15,6 @@ describe('URL query validation', () => {
       from: '2026-11-01',
       to: '2026-11-07',
       service: 'PREMIUM',
-      accident: 'AZN_6',
       page: 2,
       pageSize: 50,
       sortOrder: 'asc',
@@ -70,14 +69,14 @@ describe('URL query validation', () => {
 
 describe('İstifadəçilər URL filters', () => {
   it('accepts İmtahan / Premium / Status / Qeydiyyat tarixi and drops invalid or removed params', () => {
-    const ok = parse('users', 'exam=NO_BALANCE&premium=OPEN&accident=AZN_6&status=DELETED&regFrom=2026-11-01&regTo=2026-11-30&sortBy=userId')
+    const ok = parse('users', 'exam=NO_BALANCE&premium=OPEN&report=AZN_6&status=DELETED&regFrom=2026-11-01&regTo=2026-11-30&sortBy=userId')
     expect(ok.dropped).toEqual([])
-    expect(ok.filters).toMatchObject({ exam: 'NO_BALANCE', premium: 'OPEN', accident: 'AZN_6', status: 'DELETED', regFrom: '2026-11-01', regTo: '2026-11-30' })
+    expect(ok.filters).toMatchObject({ exam: 'NO_BALANCE', premium: 'OPEN', report: 'AZN_6', status: 'DELETED', regFrom: '2026-11-01', regTo: '2026-11-30' })
     expect(serializeFilters(ok.filters).toString()).toBe(
-      'status=DELETED&exam=NO_BALANCE&premium=OPEN&accident=AZN_6&regFrom=2026-11-01&regTo=2026-11-30&sortBy=userId',
+      'status=DELETED&exam=NO_BALANCE&premium=OPEN&report=AZN_6&regFrom=2026-11-01&regTo=2026-11-30&sortBy=userId',
     )
-    const bad = parse('users', 'exam=ACTIVE_PENDING&accident=AZN_9&status=CANCELLED&regTo=2026-13-01&lastLoginFrom=2026-11-01&platform=IOS&sortBy=appVersion')
-    expect(bad.dropped.sort()).toEqual(['accident', 'exam', 'lastLoginFrom', 'platform', 'regTo', 'sortBy', 'status'])
+    const bad = parse('users', 'exam=ACTIVE_PENDING&report=AZN_9&status=CANCELLED&regTo=2026-13-01&lastLoginFrom=2026-11-01&platform=IOS&sortBy=appVersion')
+    expect(bad.dropped.sort()).toEqual(['exam', 'lastLoginFrom', 'platform', 'regTo', 'report', 'sortBy', 'status'])
     // Not allowed on other pages.
     expect(parse('vehicles', 'exam=ACTIVE').dropped).toEqual(['exam'])
   })

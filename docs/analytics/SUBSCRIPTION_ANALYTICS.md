@@ -3,7 +3,7 @@
 Tarix: 04.12.2026. Səhifə: `/analytics/subscription-analytics` (menyuda "Abunəlik analitikası").
 Servis metodlarının formaları: [SERVICE_API.md → Abunəlik analitikası](SERVICE_API.md#abunəlik-analitikası-lifecycle).
 
-Premium, İmtahan, Avtomobillər və Vəsiqələr abunəliklərinin həyat dövrünü göstərir: kim aktivdir, kim çıxıb, kim qayıdıb, nə qədər qalıb, niyə dayandırıb.
+Premium, İmtahan, Avtomobillər və Vəsiqələr abunəliklərinin həyat dövrünü göstərir: kim aktivdir, kim çıxıb, kim qayıdıb, nə qədər qalıb, niyə dayandırıb. 5-ci tab — **Avto hesabat** — abunəlik deyil, birdəfəlik ödənişdir; onun qaydaları [§8](#8-avto-hesabat)-dədir.
 
 **Sayma vahidi (06.12.2026):**
 
@@ -36,7 +36,7 @@ Hesablama kodu belə məlumat gəlsə də düzgün işləyir: rəqəm uydurulmur
 
 ## 2. Əsas anlayışlar
 
-- **Vəziyyət tarixi (as-of):** seçilmiş günün sonu = növbəti gün 00:00 Asia/Baku (daxil deyil). Bu andan sonrakı hadisələr nəzərə alınmır. İcazə verilən aralıq: bazanın ilk qeydiyyatı (30.06.2024) – bu gün.
+- **Vəziyyət tarixi (as-of):** seçilmiş günün sonu = növbəti gün 00:00 Asia/Baku (daxil deyil). Bu andan sonrakı hadisələr nəzərə alınmır. İcazə verilən aralıq: bazanın ilk qeydiyyatı (31.01.2024) – bu gün.
 - **Interval:** bir abunəliyin xidmətə çıxış verdiyi vaxt, `[startedAt, endedAt)`. Aktivdirsə `endedAt = null`.
 - **Aktivlik dövrü:** bir istifadəçinin bir xidmətdə fasiləsiz çıxış müddəti.
   - Üst-üstə düşən və ya bitişik intervallar (köhnənin sonu = yenisinin başlanğıcı, məsələn ID dəyişməsi, yenilənmə, İmtahan paketinin dərhal uzadılması) **bir dövrdür**.
@@ -132,7 +132,7 @@ Yoxlanılan bərabərliklər (testlərlə):
 - Avtomobillər / Vəsiqələr "Hazırda aktiv" = həmin gün Aktiv abunəliklər (`vehicles_active` / `licenses_active`), "Ümumi abunəliklər" = həmin günədək əlavə olunanlar (`vehicles_total` / `licenses_total`);
 - "Ümumi istifadəçilər" (Bütün istifadəçilər) = həmin günədək qeydiyyatdan keçənlər (`users_total`).
 
-Demo bazada 01.06.2026-dan əvvəlki abunəliklərin yalnız həmin günkü statusu var idi; onların əvvəlki tarixçəsi `mock/history.js`-də bu statusla uyğun yaradılır (ayrı seed — panellərin rəqəmləri dəyişmir). Real bazada tarixçə onsuz da var. Vəziyyət tarixi: bazanın ilk qeydiyyatı (30.06.2024) – bu gün. UI yalnız servis metodlarını çağırır, ona görə backend qoşulanda səhifə dəyişmir. İki yol var:
+Demo bazada 01.01.2026-dan əvvəlki abunəliklərin yalnız həmin günkü statusu var idi; onların əvvəlki tarixçəsi `mock/history.js`-də bu statusla uyğun yaradılır (ayrı seed — panellərin rəqəmləri dəyişmir). Real bazada tarixçə onsuz da var. Vəziyyət tarixi: bazanın ilk qeydiyyatı (31.01.2024) – bu gün. UI yalnız servis metodlarını çağırır, ona görə backend qoşulanda səhifə dəyişmir. İki yol var:
 
 ### Variant A — aqreqatları backend hesablayır (tövsiyə olunur)
 
@@ -156,7 +156,7 @@ Demo bazada 01.06.2026-dan əvvəlki abunəliklərin yalnız həmin günkü stat
 | Deaktiv / Ləğv (`INACTIVE` / `CANCELLED`, silinir) | `ADMIN` | `ADMIN_DEACTIVATED` |
 | Deaktiv / Ləğv | `USER` | `USER_CANCELLED` |
 
-Sonrakı Aktiv (özü və ya call center bərpa edib) yeni interval açır. Adapter sabitləri: `accessType = 'PAID'`, `precision = 'SECOND'`, tarixçə `COMPLETE` (qeydiyyatdan bu günə). Performans (demo baza: 11 000 istifadəçi): baza ~0,1 s, bir xidmət + tarix üçün bütün kartlar və qrafiklər ~0,05 s. Daha böyük bazada Variant A seçilməlidir.
+Sonrakı Aktiv (özü və ya call center bərpa edib) yeni interval açır. Adapter sabitləri: `accessType = 'PAID'`, `precision = 'SECOND'`, tarixçə `COMPLETE` (qeydiyyatdan bu günə). Performans (demo baza: ~17 000 istifadəçi, 01.01.2026-dan): baza ~0,5 s, bir xidmət + tarix üçün bütün kartlar və qrafiklər ~0,05 s. Daha böyük bazada Variant A seçilməlidir.
 
 **Status tarixçəsi saxlanılmırsa** (04.12.2026 cavabı), eyni `events` aşağıdakı "Intervalların bərpası" qaydası ilə abunəlik qeydlərindən və ödəniş cəhdlərindən backend-də qurulub verilməlidir. Bu, panellərin "Hadisələr" siyahısı və aktivləşmə / deaktivləşmə sayları üçün də eyni dərəcədə lazımdır — hər ikisi eyni mənbədən gəlməlidir.
 
@@ -203,11 +203,76 @@ Dayanma səbəbi **istifadəçinin xidmətə çıxışının niyə kəsildiyidir
 | Fayl | Nə edir |
 |---|---|
 | `services/lifecycle/source.js` | Bazadan (istifadəçilər, status dəyişiklikləri, ödənişlər) intervallar — backend müqaviləsi; demo üçün `demoLifecycleSource` |
-| `mock/history.js` | Demo bazanın 01.06.2026-dan əvvəlki Premium / İmtahan / Avtomobil / Vəsiqə tarixçəsi (ayrı seed) |
+| `mock/history.js` | Demo bazanın 01.01.2026-dan əvvəlki Premium / İmtahan / Avtomobil / Vəsiqə tarixçəsi (ayrı seed) |
 | `services/lifecycle/periods.js` | Vəziyyət tarixi kəsimi, intervalların dövrlərə birləşdirilməsi, dayanma səbəbi |
 | `services/lifecycle/durations.js` | Müddət aralıqları, kumulativ göstəricilər |
 | `services/lifecycle/lifecycle.js` | Bir istifadəçi + xidmət üçün sətir (`UserSubscriptionLifecycle`) |
 | `services/lifecycle/service.js` | Servis metodları (cache, filtr, sıralama, səhifələmə) |
 | `services/lifecycle/reconcile.js` | Xam datadan müstəqil gündəlik say (testlərdə yoxlama üçün) |
 | `registry/lifecycleMetrics.js` | Kartların və qrafiklərin tərifi; say və siyahı eyni funksiyadan |
-| `pages/SubscriptionAnalytics/` | Səhifə, `LifecycleDrawer/` (siyahı, export), `UserTimeline/` (Info), `model.js` |
+| `pages/SubscriptionAnalytics/` | Səhifə, `LifecycleDrawer/` (siyahı, export), `UserTimeline/` (Info), `MonthlyCard/` (aylıq / günlük qrafik kartı), `model.js` |
+| `mock/autoReports.js` | Demo bazanın Avto hesabat ödəniş cəhdləri (ayrı seed — digər rəqəmlər dəyişmir) |
+| `registry/autoReportMetrics.js` | Avto hesabat kartları və kateqoriyaları; say və siyahı eyni funksiyadan |
+| `services/autoReport/service.js` | Avto hesabat servis metodları |
+| `pages/SubscriptionAnalytics/AutoReportContent/`, `AutoReportDrawer/`, `autoReportModel.js` | Avto hesabat tabı, siyahı / export, qrafik datası |
+
+## 8. Avto hesabat
+
+Tarix: 08.12.2026. Səhifədə 5-ci tab: `?service=AUTO_REPORT`.
+
+**Abunəlik deyil.** İstifadəçi maşının tarixçəsini yoxlamaq üçün (bir növ car fax) bir dəfə **3 AZN** və ya **6 AZN** ödəyir və hesabatı alır. Aktiv / Deaktiv, dövr, qayıdış, dayanma səbəbi burada yoxdur, ona görə lifecycle hesablaması bu taba tətbiq edilmir. Hesablanan vahid **ödəniş cəhdidir**:
+
+| Real hal | Mənası |
+|---|---|
+| Pul çıxıb | **Uğurlu** — hesabat verilib (= satılan hesabat) |
+| Pul çıxmayıb (balans yoxdur, kart rədd edib, operator xətası və s.) | **Uğursuz** — hesabat verilməyib. Səbəb ödəniş xəta kodundadır |
+| Uğursuz cəhddən sonra yenidən ödəniş | Yeni cəhd — ayrıca sətir |
+| Bir istifadəçi bir neçə maşın yoxlayır | Hər hesabat ayrıca sayılır; istifadəçi kartlarında istifadəçi bir dəfə sayılır |
+
+Hamısı bütün panellərlə eyni bazadandır (istifadəçilər + hesabat ödəniş cəhdləri). Hər şey vəziyyət tarixinin sonunadək hesablanır (Bakı vaxtı).
+
+### Kartlar
+
+| Kart (`cardId`) | Nə sayır | Əlaqə |
+|---|---|---|
+| Ümumi ödəniş cəhdləri (`total`) | bütün cəhdlər | = Uğurlu + Uğursuz |
+| Uğurlu (`success`) | pulu çıxan cəhdlər = satılan hesabatlar | = 3 AZN + 6 AZN = paneldəki `auto_report_total` |
+| Uğursuz (`failed`) | pulu çıxmayan cəhdlər | |
+| 3 AZN / 6 AZN (`successAzn3` / `successAzn6`) | satılan hesabatlar, paketə görə | = `auto_report_azn3` / `auto_report_azn6` |
+| Hesabat alan istifadəçilər (`buyers`) | ən azı bir uğurlu cəhdi olan istifadəçilər | + `failedOnly` = cəhd edən istifadəçilər |
+| Bir neçə hesabat alanlar (`repeatBuyers`) | ≥ 2 hesabat alanlar | `buyers`-in içindən |
+| Cəhd edib, ala bilməyənlər (`failedOnly`) | cəhdi olub, heç biri uğurlu olmayanlar | |
+
+### Qrafiklər
+
+Digər tablar kimi, ayın (günün) İÇİNDƏ baş verənlər göstərilir, tarixə görə vəziyyət yox:
+
+- **Aylar üzrə ödəniş cəhdləri** — son 12 ay. Hər ayda iki sütun var: Uğurlu və Uğursuz. Hər sütunda 3 AZN və 6 AZN üst-üstə yığılır. Hover-də yalnız həmin ayın rəqəmləri və "Cəmi cəhd" görünür.
+- **Günlər üzrə ödəniş cəhdləri** — seçilən ayın günləri (default: vəziyyət tarixinin ayı, onun gününədək). Qrafik eyni qaydadadır. Hər gün paneldəki `auto_report_attempts` / `_successful` / `_failed` göstəricilərinə bərabərdir.
+- Sütuna və ya kateqoriya düyməsinə klik siyahı açır: paket, status, status cəmi və ya "Cəmi cəhd".
+
+### Siyahı və export
+
+- **Cəhd siyahısı:** Tranzaksiya ID, Tarix, User ID, Mobil (tam nömrə), Paket, Avtomobil (maşın nömrəsi), Status, Səbəb.
+- **İstifadəçi siyahısı** (istifadəçi kartları): User ID, Mobil, Qeydiyyat, Alınan hesabat (3 AZN / 6 AZN), Uğursuz cəhd, İlk / son alış, Son cəhd.
+- Axtarış: User ID, mobil, maşın nömrəsi, tranzaksiya. Excel export var, limit 100 000 sətir.
+
+### Digər panellərdə
+
+| Yer | Nə göstərir |
+|---|---|
+| Ümumi panel — "Avto hesabat" kartı | İnterval ərzində Uğurlu / Uğursuz / Cəmi cəhd (FLOW). Kart bu taba vəziyyət tarixi = intervalın son günü ilə keçir |
+| Ümumi panel — qrafik | Son 12 ay: hər ayın Uğurlu / Uğursuz cəhdləri, paketə görə (bu tabın aylıq qrafiki ilə eyni, `getAutoReportMonthly`) |
+| Ümumi statistika — "Avto hesabat" filtri | 3 AZN / 6 AZN: həmin paketdən seçilmiş günədək ən azı bir hesabat alanlar. Sütunda "3 AZN × 2 · 6 AZN × 1" kimi göstərilir |
+| Set → Log "Avto hesabat — 3 AZN / 6 AZN" | Satılan hesabatların sayı (istifadəçi sayı deyil) = `auto_report_azn3` / `_azn6` |
+
+Bərabərliklər testlərlə yoxlanılır (`services/autoReport/autoReportService.test.js`).
+
+### Backend-dən lazım olan
+
+Hər hesabat ödəniş cəhdi bir sətir: `{ transactionId, userId, package: 'AZN_3' | 'AZN_6', amount, plate, status: 'SUCCESS' | 'FAILED', errorCode?, attemptedAt }` — bütün tarixçə. Forma: [SERVICE_API.md → Avto hesabat](SERVICE_API.md#abunəlik-analitikası--avto-hesabat).
+
+Backend-lə dəqiqləşdirilməli:
+- Hesabat hansı maşına aiddir: maşın nömrəsi, VIN və ya SMSRadar-dakı avtomobil ID-si?
+- Uğursuz cəhdlər bazada saxlanılırmı, yoxsa yalnız uğurlu alışlar yazılır?
+- Pul çıxıb, amma hesabat verilməyibsə (geri qaytarma) — bu ayrıca status kimi yazılırmı?

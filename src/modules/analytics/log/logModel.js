@@ -12,7 +12,7 @@ import { diffDays, eachDay } from '../utils/dates'
  * Rows that are a single field (no Aktiv / deaktiv split): a Set only ever writes their
  * Hamısı cell, and their Aktiv cell stays closed (an old value there is ignored).
  */
-export const ALL_ONLY_CATEGORIES = ['CARD_CUSTOMERS', 'CHANCE', 'ACCIDENT_HISTORY_AZN3', 'ACCIDENT_HISTORY_AZN6', 'PREMIUM_EXAM_ACTIVE']
+export const ALL_ONLY_CATEGORIES = ['CARD_CUSTOMERS', 'CHANCE', 'AUTO_REPORT_AZN3', 'AUTO_REPORT_AZN6', 'PREMIUM_EXAM_ACTIVE']
 
 export const hasActiveColumn = (category) => !ALL_ONLY_CATEGORIES.includes(category)
 
@@ -24,7 +24,7 @@ export const CONTINUOUS_DAYS_MAX = 62
  * from the first to the last day with a value; an empty log shows `emptyDate` today.
  */
 export function buildLogMatrix(stored, emptyDate) {
-  // Cells of categories that are no longer rows (e.g. an old "Qəza tarixçəsi sayı") are ignored.
+  // Cells of categories that are no longer rows are ignored.
   const cells = stored.filter((c) => isOneOf(LOG_CATEGORIES, c.category) && (c.column === 'ALL' || hasActiveColumn(c.category)))
   const used = [...new Set(cells.map((c) => c.date))].sort()
   const first = used[0]

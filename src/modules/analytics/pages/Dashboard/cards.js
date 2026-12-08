@@ -78,13 +78,14 @@ export function buildStatCards(rows, dataset, range) {
     single('lottery', 'lottery_chances_total', 'SNAPSHOT'),
     single('premium_exam', 'premium_exam_active_users', 'SNAPSHOT'),
     {
-      id: 'accidents',
-      title: 'Qəza tarixçəsi',
-      kind: 'SNAPSHOT',
-      period: snapshotPeriod,
-      values: [v('accident_history_azn3', '3 AZN'), v('accident_history_azn6', '6 AZN'), v('accident_history_total', 'Cəmi (3 + 6)')],
-      // İstifadəçilər registered up to the card's day — the same users the numbers count.
-      link: { pathname: '/analytics/users', search: `?${serializeFilters({ dataset, regTo: toFieldFor(range.to) }).toString()}` },
+      // One-time paid reports (not a subscription): the interval's payment attempts.
+      id: 'auto_report',
+      title: 'Avto hesabat',
+      kind: 'FLOW',
+      period: flowPeriod,
+      values: [v('auto_report_successful', 'Uğurlu'), v('auto_report_failed', 'Uğursuz'), v('auto_report_attempts', 'Cəmi cəhd')],
+      // Abunəlik analitikası → Avto hesabat at the interval's last day (months and days up to it).
+      link: { pathname: '/analytics/subscription-analytics', search: `?${serializeFilters({ dataset, service: 'AUTO_REPORT', asOf: range.to }).toString()}` },
     },
     // İstifadəçilər filters by its own Qeydiyyat tarixi (regFrom/regTo), not the header range.
     single('users_total', 'users_total', 'SNAPSHOT', { pathname: '/analytics/users', search: `?${serializeFilters({ dataset, regTo: toFieldFor(range.to) }).toString()}` }),

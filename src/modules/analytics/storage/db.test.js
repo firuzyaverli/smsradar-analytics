@@ -24,7 +24,7 @@ describe('IndexedDB persistence of IMPORTED', () => {
       db,
       [
         { date: '2026-11-01', metricKey: 'vehicles_active', value: 1209122 },
-        { date: '2026-11-01', metricKey: 'accident_history_total', value: 0 },
+        { date: '2026-11-01', metricKey: 'auto_report_total', value: 0 },
       ],
       'keep',
       NOW,
@@ -44,7 +44,7 @@ describe('IndexedDB persistence of IMPORTED', () => {
     const stored = JSON.stringify([await listImports(db), await readDailyMetrics(db, 'imported', '2026-11-01', '2026-11-30')])
     expect(stored).not.toMatch(/fileName|\.xlsx/i)
     const rows = await readDailyMetrics(db, 'imported', '2026-11-01', '2026-11-01')
-    expect(rows.find((r) => r.metricKey === 'accident_history_total')?.value).toBe(0)
+    expect(rows.find((r) => r.metricKey === 'auto_report_total')?.value).toBe(0)
     expect(rows.every((r) => r.source === 'EXCEL_IMPORT' && r.service !== undefined)).toBe(true)
   })
 

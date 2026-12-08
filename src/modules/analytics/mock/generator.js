@@ -1,6 +1,7 @@
 import { ERROR_CODE_LABELS } from '../registry/labels'
 import { METRICS } from '../registry/metrics'
-import { addDays, calendarDateOf, eachDay, zonedTimeToUtc } from '../utils/dates'
+import { addDays, calendarDateOf, diffDays, eachDay, zonedTimeToUtc } from '../utils/dates'
+import { generateAutoReports, isSoldReport } from './autoReports'
 import { createRng } from './prng'
 
 /**
@@ -16,7 +17,6 @@ const PLATFORM_WEIGHTS = [
   ['WEB', 6],
   ['SMS', 3],
   ['OTHER', 2],
-  ['UNKNOWN', 1],
 ]
 const PHONE_PREFIXES = ['10', '50', '51', '55', '60', '70', '77', '99']
 const PLATE_REGIONS = ['10', '77', '90', '99', '01', '20', '50', '85']
@@ -26,6 +26,12 @@ const PLATE_LETTERS = 'ABCDEFGHJKLMNPRSTUVXYZ'
 export const SINGLE_SUBSCRIPTION_SERVICES = ['PREMIUM', 'EXAM']
 /** Deaktiv / Ləğv edilib = deleted (a deactivated subscription is removed automatically). */
 export const DELETED_STATUSES = ['INACTIVE', 'CANCELLED']
+
+/** Subscription status ↔ the compact code of `statusByDay` (0 = no subscription that day). */
+const STATUS_OF_CODE = [null, 'ACTIVE', 'INACTIVE', 'NO_BALANCE', 'PENDING', 'CANCELLED']
+const STATUS_CODE = Object.fromEntries(STATUS_OF_CODE.map((s, code) => [s, code]).slice(1))
+const ACTIVE_CODE = STATUS_CODE.ACTIVE
+const DELETED_CODES = DELETED_STATUSES.map((s) => STATUS_CODE[s])
 
 /** Users of the base registered up to this many days before the daily interval (`from`). */
 const BASELINE_REGISTRATION_DAYS = 700
@@ -62,11 +68,10 @@ const BASELINE_STATUS = [
   ['PENDING', 3],
 ]
 
+/** A charge either took the money (Uğurlu → Aktiv) or not (Uğursuz → Balans yoxdur); no other status exists. */
 const CHARGE_STATUS_WEIGHTS = [
-  ['SUCCESS', 86],
+  ['SUCCESS', 89],
   ['FAILED', 11],
-  ['PENDING', 2],
-  ['UNKNOWN', 1],
 ]
 
 function maskedPhone(rng) {
@@ -111,8 +116,22 @@ function plate(rng) {
   return `${rng.pick(PLATE_REGIONS)}-${letters}-${String(rng.int(1, 999)).padStart(3, '0')}`
 }
 
+/** UTC ms of a day's local midnight when the day has no offset change (null otherwise). */
+const dayStartCache = new Map()
+function dayStartMs(date) {
+  let start = dayStartCache.get(date)
+  if (start === undefined) {
+    const first = zonedTimeToUtc(date, 0).getTime()
+    start = zonedTimeToUtc(date, 86_399).getTime() - first === 86_399_000 ? first : null
+    dayStartCache.set(date, start)
+  }
+  return start
+}
+
 function instantOn(date, rng, minSecond = 0, maxSecond = 86_399) {
-  return zonedTimeToUtc(date, rng.int(minSecond, maxSecond)).toISOString()
+  const second = rng.int(minSecond, maxSecond)
+  const start = dayStartMs(date)
+  return (start === null ? zonedTimeToUtc(date, second) : new Date(start + second * 1000)).toISOString()
 }
 
 function secondsOfDay(iso) {
@@ -134,13 +153,6 @@ const OPERATOR_BY_PREFIX = {
   '77': 'NAR',
   '60': 'NAXTEL',
 }
-
-/** Most users never bought a Qəza tarixçəsi report; 3 AZN is the more common package. */
-const ACCIDENT_HISTORY_WEIGHTS = [
-  [null, 82],
-  ['AZN_3', 12],
-  ['AZN_6', 6],
-]
 
 const PRODUCT_STATUS_WEIGHTS = [
   ['INACTIVE', 68],
@@ -165,17 +177,22 @@ function accountFields(
   config,
   userId,
   phone,
+  registeredAt,
 ) {
   const rng = createRng((config.seed ^ Math.imul(Number(userId), 0x9e3779b1)) >>> 0)
   // Two former per-user product statuses (now taken from the subscriptions): still drawn, so
   // the fields below keep their values.
   rng.weighted(PRODUCT_STATUS_WEIGHTS)
   rng.weighted(PRODUCT_STATUS_WEIGHTS)
+  const deleted = rng.chance(0.04)
+  // Silinib: the day the account was deleted (registration day … the data's last day) — the
+  // "Ümumi istifadəçilər" chart splits each month-end into Aktiv / Deaktiv by it.
+  const regDay = calendarDateOf(registeredAt)
+  const span = Math.max(0, diffDays(regDay, config.to))
   return {
     operator: operatorOf(phone),
-    accountStatus: rng.chance(0.04) ? 'DELETED' : 'ACTIVE',
-    // Drawn last, so the fields above keep their values.
-    accidentHistory: rng.weighted(ACCIDENT_HISTORY_WEIGHTS),
+    accountStatus: deleted ? 'DELETED' : 'ACTIVE',
+    deletedOn: deleted ? addDays(regDay, rng.int(0, span)) : null,
   }
 }
 
@@ -195,6 +212,8 @@ export function generateDemoDataset(config) {
   const vehicleAdditions = []
   const knownVehicles = []
   const subStates = []
+  // Per interval day: indexes of the subscriptions whose status differs from the day before (or new).
+  const changedByDay = days.map(() => [])
   const singleSubs = new Map()
   const subscriptionEvents = []
   const chargeLog = []
@@ -207,7 +226,7 @@ export function generateDemoDataset(config) {
       maskedPhone: phone,
       platform: rng.weighted(PLATFORM_WEIGHTS),
       registeredAt,
-      ...accountFields(config, userId, phone),
+      ...accountFields(config, userId, phone, registeredAt),
       cardFrom: null,
       cardUntil: null,
       cardFirstAt: null,
@@ -239,8 +258,13 @@ export function generateDemoDataset(config) {
       status: initialStatus,
       everActive,
       billingDay: rng.int(1, 31), // 1–31; billingDayIn() moves 29–31 to the last day of shorter months, so every day bills
+      index: subStates.length,
+      // Status before the interval (baseline subscriptions); 0 for the ones created in it.
+      initialCode: createdDayIndex < 0 ? STATUS_CODE[initialStatus] : 0,
       createdDayIndex,
-      statusByDay: days.map(() => null),
+      // Status code (STATUS_OF_CODE) at the end of each interval day; 0 = not created yet. Compact: the
+      // base has tens of thousands of subscriptions × hundreds of days.
+      statusByDay: new Uint8Array(days.length),
     }
     subStates.push(state)
     if (SINGLE_SUBSCRIPTION_SERVICES.includes(service)) {
@@ -342,7 +366,7 @@ export function generateDemoDataset(config) {
       [3, 5],
     ])
     for (let v = 0; v < vehicleCount; v++) {
-      addVehicle(user, instantOn(beforeInterval(regDay, rng.int(0, 60)), rng), -1, rng.chance(0.05) ? 'UNKNOWN' : undefined)
+      addVehicle(user, instantOn(beforeInterval(regDay, rng.int(0, 60)), rng), -1, undefined)
     }
     for (const [service, p] of [
       ['PREMIUM', 0.25],
@@ -454,9 +478,8 @@ export function generateDemoDataset(config) {
                 ['OTHER', 1],
               ])
             : rng.weighted([
-                ['MOBILE_BALANCE', 95],
+                ['MOBILE_BALANCE', 97],
                 ['OTHER', 3],
-                ['UNKNOWN', 2],
               ])
           const status = rng.weighted(CHARGE_STATUS_WEIGHTS)
           let errorCode
@@ -466,9 +489,8 @@ export function generateDemoDataset(config) {
                 ? rng.pick(['CARD_EXPIRED', 'PAYMENT_DECLINED', 'NETWORK_ERROR', 'TIMEOUT'])
                 : rng.weighted([
                     ['INSUFFICIENT_BALANCE', 80],
-                    ['OPERATOR_ERROR', 10],
+                    ['OPERATOR_ERROR', 15],
                     ['TIMEOUT', 5],
-                    ['UNKNOWN_ERROR', 5],
                   ])
           }
           const chargedAt = instantOn(day, rng, 0, 40_000)
@@ -509,12 +531,19 @@ export function generateDemoDataset(config) {
       } else if (s.status === 'PENDING') {
         if (rng.chance(0.1)) transition(s, 'SUBSCRIPTION_ACTIVATED', 'ACTIVE', at())
       }
-      s.statusByDay[dayIndex] = s.status
+      const code = STATUS_CODE[s.status]
+      s.statusByDay[dayIndex] = code
+      if (code !== (dayIndex > 0 ? s.statusByDay[dayIndex - 1] : s.initialCode)) changedByDay[dayIndex].push(s.index)
     }
   })
 
   // ---- IDs, ordered chronologically within each day ----------------------------------------
-  const byInstant = (get) => (a, b) => get(a).localeCompare(get(b))
+  // ISO instants of one format: code-point order = chronological (localeCompare is far slower).
+  const byInstant = (get) => (a, b) => {
+    const x = get(a)
+    const y = get(b)
+    return x < y ? -1 : x > y ? 1 : 0
+  }
 
   const eventCounters = new Map()
   const nextEventId = (iso) => {
@@ -549,18 +578,24 @@ export function generateDemoDataset(config) {
     if (dup) finalChargeLog.push({ ...attempt })
   }
   const charges = dedupeCharges(finalChargeLog)
+  // Avto hesabat payment attempts (one-time reports, not subscriptions): their own PRNG.
+  const autoReports = generateAutoReports(config, users)
 
   // ---- Daily aggregates computed from the entities ------------------------------------------
   const subById = new Map(subStates.map((s) => [s.sub.subscriptionId, s]))
   const dayIndexOf = new Map(days.map((d, i) => [d, i]))
-  const dailyMetrics = computeDailyMetrics({
+  const premiumExamChanges = []
+  const { rows: dailyMetrics, entitiesByDay } = computeDailyMetrics({
     config,
     days,
     users,
     subStates,
+    changedByDay,
+    premiumExamChanges,
     vehicleAdditions,
     events: finalEvents,
     charges,
+    autoReports,
   })
 
   return {
@@ -572,18 +607,23 @@ export function generateDemoDataset(config) {
     subscriptionEvents: finalEvents,
     chargeLog: finalChargeLog,
     charges,
+    autoReports,
     dailyMetrics,
+    // Users (registration), vehicle additions, status events and charges per Baku day (Map date → items).
+    entitiesByDay,
+    // Users who became / stopped being active in both Premium and İmtahan (per day; Ümumi panel monthly chart).
+    premiumExamChanges,
     statusOn(subscriptionId, date) {
       const i = dayIndexOf.get(date)
       if (i === undefined) return null
-      return subById.get(subscriptionId)?.statusByDay[i] ?? null
+      return STATUS_OF_CODE[subById.get(subscriptionId)?.statusByDay[i] ?? 0]
     },
     snapshotsOn(date) {
       const i = dayIndexOf.get(date)
       if (i === undefined) return []
       const out = []
       for (const s of subStates) {
-        const status = s.statusByDay[i]
+        const status = STATUS_OF_CODE[s.statusByDay[i]]
         if (status) out.push({ date, subscriptionId: s.sub.subscriptionId, userId: s.sub.userId, service: s.sub.service, status })
       }
       return out
@@ -638,7 +678,7 @@ const SNAPSHOT_SERVICES = ['VEHICLES', 'PREMIUM', 'EXAM', 'LICENSES']
 const PREMIUM_INDEX = SNAPSHOT_SERVICES.indexOf('PREMIUM')
 const EXAM_INDEX = SNAPSHOT_SERVICES.indexOf('EXAM')
 
-function computeDailyMetrics({ config, days, users, subStates, vehicleAdditions, events, charges }) {
+function computeDailyMetrics({ config, days, users, subStates, changedByDay, premiumExamChanges, vehicleAdditions, events, charges, autoReports }) {
   const out = []
   const serviceOf = new Map(METRICS.map((m) => [m.key, m.service ?? '']))
   const push = (date, metricKey, value) => {
@@ -665,32 +705,81 @@ function computeDailyMetrics({ config, days, users, subStates, vehicleAdditions,
   const additionsByDay = byDay(vehicleAdditions, (v) => v.addedAt)
   const eventsByDay = byDay(events, (e) => e.occurredAt)
   const chargesByDay = byDay(charges, (c) => c.chargedAt)
+  const reportsByDay = byDay(autoReports, (r) => r.attemptedAt)
 
   // Resolved once and aligned by index (Intl calls and per-row lookups dominate generation time).
-  const registrationDate = users.map((u) => calendarDateOf(u.registeredAt))
-  const serviceIndex = subStates.map((s) => SNAPSHOT_SERVICES.indexOf(s.sub.service))
+  const serviceIndex = Int8Array.from(subStates, (s) => SNAPSHOT_SERVICES.indexOf(s.sub.service))
+  const userIndex = new Map(users.map((u, k) => [u.userId, k]))
+  const subUser = Int32Array.from(subStates, (s) => userIndex.get(s.sub.userId) ?? -1)
+  // Subscription snapshots are running counters: a day applies only the subscriptions whose status
+  // changed that day (changedByDay), not every subscription again.
+  const active = new Array(SNAPSHOT_SERVICES.length).fill(0)
+  const inactive = new Array(SNAPSHOT_SERVICES.length).fill(0)
+  const total = new Array(SNAPSHOT_SERVICES.length).fill(0)
+  // Premium + İmtahan aktiv: per user the active Premium / İmtahan subscriptions; `both` = users with both.
+  const activePremium = new Int16Array(users.length)
+  const activeExam = new Int16Array(users.length)
+  let both = 0
+  const isBoth = (u) => activePremium[u] > 0 && activeExam[u] > 0
+  // Users whose Premium / İmtahan changed today → were they "both active" before the day?
+  const touched = new Map()
+  const apply = (k, code, sign) => {
+    if (!code) return
+    const x = serviceIndex[k]
+    total[x] += sign
+    if (code === DELETED_CODES[0] || code === DELETED_CODES[1]) inactive[x] += sign // Deaktiv = Deaktiv + Ləğv edilib
+    if (code !== ACTIVE_CODE) return
+    active[x] += sign
+    if (x !== PREMIUM_INDEX && x !== EXAM_INDEX) return
+    const u = subUser[k]
+    const before = isBoth(u)
+    if (!touched.has(u)) touched.set(u, before)
+    if (x === PREMIUM_INDEX) activePremium[u] += sign
+    else activeExam[u] += sign
+    both += (isBoth(u) ? 1 : 0) - (before ? 1 : 0)
+  }
+
+  // The state before the interval: the baseline subscriptions' statuses (no change of a day).
+  subStates.forEach((s, k) => apply(k, s.initialCode, 1))
+  touched.clear()
+
+  // Users / card customers up to a day: running totals of registrations / first cards per day.
+  let usersTotal = 0
+  // Deaktiv istifadəçilər: accounts deleted (Silinib) by the end of the day; Aktiv = total − deleted.
+  let usersDeleted = 0
+  let cardCustomers = 0
+  const registeredOn = new Map()
+  const deletedOn = new Map()
+  const firstCardOn = new Map()
+  const bump = (m, d) => m.set(d, (m.get(d) ?? 0) + 1)
+  users.forEach((u) => {
+    const reg = calendarDateOf(u.registeredAt)
+    if (reg < days[0]) usersTotal++
+    else bump(registeredOn, reg)
+    if (u.deletedOn && u.deletedOn < days[0]) usersDeleted++
+    else if (u.deletedOn) bump(deletedOn, u.deletedOn)
+    // Kart müştəriləri: added a card by the end of the day (cumulative, as on Ümumi statistika).
+    if (u.cardFirstAt && u.cardFirstAt < days[0]) cardCustomers++
+    else if (u.cardFirstAt) bump(firstCardOn, u.cardFirstAt)
+  })
 
   // Loto şansları: running total of successful Premium payments (one chance each).
   let lottery = 0
+  // Avto hesabat: sold reports (successful payments) up to the day, the history before `from` included.
+  const sold = { AZN_3: 0, AZN_6: 0 }
+  for (const r of autoReports) if (isSoldReport(r) && calendarDateOf(r.attemptedAt) < days[0]) sold[r.package]++
 
   days.forEach((day, i) => {
-    // Subscription snapshots — numeric counters: this loop runs days × subscriptions times.
-    const active = new Array(SNAPSHOT_SERVICES.length).fill(0)
-    const inactive = new Array(SNAPSHOT_SERVICES.length).fill(0)
-    const total = new Array(SNAPSHOT_SERVICES.length).fill(0)
-    const activePremium = new Set()
-    const activeExam = new Set()
-    subStates.forEach((s, k) => {
-      const status = s.statusByDay[i]
-      if (!status) return
-      const x = serviceIndex[k] ?? 0
-      total[x] = (total[x] ?? 0) + 1
-      if (status === 'ACTIVE') {
-        active[x] = (active[x] ?? 0) + 1
-        if (x === PREMIUM_INDEX) activePremium.add(s.sub.userId)
-        else if (x === EXAM_INDEX) activeExam.add(s.sub.userId)
-      } else if (DELETED_STATUSES.includes(status)) inactive[x] = (inactive[x] ?? 0) + 1 // Deaktiv = Deaktiv + Ləğv edilib
-    })
+    for (const k of changedByDay[i]) {
+      const codes = subStates[k].statusByDay
+      apply(k, i > 0 ? codes[i - 1] : subStates[k].initialCode, -1)
+      apply(k, codes[i], 1)
+    }
+    // Premium + İmtahan: a user who became (or stopped being) active in both by the end of the day.
+    for (const [u, before] of touched) {
+      if (isBoth(u) !== before) premiumExamChanges.push({ date: day, userId: users[u].userId, change: before ? 'STOPPED' : 'STARTED' })
+    }
+    touched.clear()
     SNAPSHOT_SERVICES.forEach((service, x) => {
       const p = prefix[service]
       push(day, `${p}_active`, active[x] ?? 0)
@@ -699,28 +788,31 @@ function computeDailyMetrics({ config, days, users, subStates, vehicleAdditions,
     })
 
     // Customer snapshots
-    let usersTotal = 0
-    let cardCustomers = 0
-    let accidentAzn3 = 0
-    let accidentAzn6 = 0
-    users.forEach((u, k) => {
-      if ((registrationDate[k] ?? '') > day) return
-      usersTotal++
-      // Kart müştəriləri: added a card by the end of the day (cumulative, as on Ümumi statistika).
-      if (u.cardFirstAt && u.cardFirstAt <= day) cardCustomers++
-      // Qəza tarixçəsi: users registered by the end of the day with that package (= İstifadəçilər list).
-      if (u.accidentHistory === 'AZN_3') accidentAzn3++
-      else if (u.accidentHistory === 'AZN_6') accidentAzn6++
-    })
+    usersTotal += registeredOn.get(day) ?? 0
+    cardCustomers += firstCardOn.get(day) ?? 0
+    usersDeleted += deletedOn.get(day) ?? 0
     push(day, 'users_total', usersTotal)
+    push(day, 'users_active', usersTotal - usersDeleted)
+    push(day, 'users_inactive', usersDeleted)
     push(day, 'card_customers_total', cardCustomers)
-    push(day, 'accident_history_azn3', accidentAzn3)
-    push(day, 'accident_history_azn6', accidentAzn6)
-    push(day, 'accident_history_total', accidentAzn3 + accidentAzn6)
+    // Avto hesabat: the day's payment attempts (flows) and the reports sold up to its end (cumulative).
+    const reports = reportsByDay.get(day) ?? []
+    const daySold = reports.filter(isSoldReport)
+    for (const r of daySold) sold[r.package]++
+    push(day, 'auto_report_azn3', sold.AZN_3)
+    push(day, 'auto_report_azn6', sold.AZN_6)
+    push(day, 'auto_report_total', sold.AZN_3 + sold.AZN_6)
+    push(day, 'auto_report_attempts', reports.length)
+    push(day, 'auto_report_successful', daySold.length)
+    push(day, 'auto_report_failed', reports.length - daySold.length)
+    for (const [pkg, suffix] of [['AZN_3', 'azn3'], ['AZN_6', 'azn6']]) {
+      const ofPkg = reports.filter((r) => r.package === pkg)
+      const okOfPkg = ofPkg.filter(isSoldReport).length
+      push(day, `auto_report_successful_${suffix}`, okOfPkg)
+      push(day, `auto_report_failed_${suffix}`, ofPkg.length - okOfPkg)
+    }
     lottery += (chargesByDay.get(day) ?? []).filter(isLotteryChance).length
     push(day, 'lottery_chances_total', lottery)
-    let both = 0
-    for (const u of activePremium) if (activeExam.has(u)) both++
     push(day, 'premium_exam_active_users', both)
 
     // Flows (daily)
@@ -740,7 +832,7 @@ function computeDailyMetrics({ config, days, users, subStates, vehicleAdditions,
     push(day, 'failed_charges', ch.filter((c) => c.status === 'FAILED').length)
     push(day, 'unique_charged_subscriptions', new Set(ch.filter((c) => c.status === 'SUCCESS').map((c) => c.subscriptionId)).size)
   })
-  return out
+  return { rows: out, entitiesByDay: { users: usersByDay, additions: additionsByDay, events: eventsByDay, charges: chargesByDay } }
 }
 
 const cache = new Map()

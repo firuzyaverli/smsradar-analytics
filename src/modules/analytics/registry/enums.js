@@ -3,7 +3,8 @@
  * a backend adapter will map real values onto them later.
  */
 
-export const SUBSCRIPTION_STATUSES = ['ACTIVE', 'INACTIVE', 'NO_BALANCE', 'PENDING', 'CANCELLED', 'UNKNOWN']
+/** SMSRadar has no "Naməlum" status (user, 08.12.2026). */
+export const SUBSCRIPTION_STATUSES = ['ACTIVE', 'INACTIVE', 'NO_BALANCE', 'PENDING', 'CANCELLED']
 
 export const SERVICES = ['VEHICLES', 'PREMIUM', 'EXAM', 'LICENSES']
 
@@ -16,8 +17,11 @@ export const USER_PRODUCT_STATUSES = ['ACTIVE', 'INACTIVE', 'NO_BALANCE', 'BALAN
 /** Account status of a user (general admin: Aktiv / Silinib). */
 export const USER_ACCOUNT_STATUSES = ['ACTIVE', 'DELETED']
 
-/** Qəza tarixçəsi packages a user bought (general admin): 3 AZN and 6 AZN. */
-export const ACCIDENT_HISTORY_PLANS = ['AZN_3', 'AZN_6']
+/** Avto hesabat packages: a one-time report for 3 AZN or 6 AZN. */
+export const AUTO_REPORT_PACKAGES = ['AZN_3', 'AZN_6']
+
+/** Avto hesabat payment attempt: the money was taken (report given) or not. */
+export const AUTO_REPORT_STATUSES = ['SUCCESS', 'FAILED']
 
 /** İstifadəçilər "Kart" filter: one type only — users who added a card up to the list's last day. */
 export const CARD_FILTERS = ['ADDED']
@@ -41,8 +45,8 @@ export const LOG_CATEGORIES = [
   'EXAM',
   'DRIVING_LICENSES',
   'CARD_CUSTOMERS',
-  'ACCIDENT_HISTORY_AZN3',
-  'ACCIDENT_HISTORY_AZN6',
+  'AUTO_REPORT_AZN3',
+  'AUTO_REPORT_AZN6',
   'CHANCE',
   'PREMIUM_EXAM_ACTIVE',
 ]
@@ -53,11 +57,12 @@ export const LOG_COLUMNS = ['ACTIVE', 'ALL']
 /** Mobile operator of the user's number (derived from the operator prefix). */
 export const OPERATORS = ['AZERCELL', 'BAKCELL', 'NAR', 'NAXTEL', 'UNKNOWN']
 
-export const PLATFORMS = ['ANDROID', 'IOS', 'WEB', 'SMS', 'OTHER', 'UNKNOWN']
+export const PLATFORMS = ['ANDROID', 'IOS', 'WEB', 'SMS', 'OTHER']
 
-export const CHARGE_METHODS = ['BANK_CARD', 'MOBILE_BALANCE', 'OTHER', 'UNKNOWN']
+export const CHARGE_METHODS = ['BANK_CARD', 'MOBILE_BALANCE', 'OTHER']
 
-export const CHARGE_STATUSES = ['SUCCESS', 'FAILED', 'PENDING', 'UNKNOWN']
+/** A charge took the money or not — no Gözləmədə / Naməlum in the real system. */
+export const CHARGE_STATUSES = ['SUCCESS', 'FAILED']
 
 export const ERROR_CODES = [
   'INSUFFICIENT_BALANCE',
@@ -67,7 +72,6 @@ export const ERROR_CODES = [
   'NETWORK_ERROR',
   'TIMEOUT',
   'SUBSCRIPTION_INACTIVE',
-  'UNKNOWN_ERROR',
 ]
 
 export const SUBSCRIPTION_EVENT_TYPES = [
@@ -93,7 +97,7 @@ export const DATASET_IDS = ['demo', 'imported']
 
 export const DATA_AVAILABILITY = ['LOADING', 'SUCCESS', 'EMPTY', 'ERROR', 'UNAVAILABLE', 'PARTIAL']
 
-export const ADDITION_TYPES = ['FIRST_ADDITION', 'RE_ADDITION', 'UNKNOWN']
+export const ADDITION_TYPES = ['FIRST_ADDITION', 'RE_ADDITION']
 
 export const IMPORT_STATUSES = ['SUCCESS', 'PARTIAL', 'FAILED']
 

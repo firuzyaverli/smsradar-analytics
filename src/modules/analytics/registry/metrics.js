@@ -3,7 +3,7 @@
  * Mock definitions — every business meaning still needs backend confirmation.
  */
 
-export const METRIC_GROUPS = ['subscriptions', 'customers', 'users', 'vehicles', 'subscriptionEvents', 'charges']
+export const METRIC_GROUPS = ['subscriptions', 'customers', 'autoReports', 'users', 'vehicles', 'subscriptionEvents', 'charges']
 
 const BOTH = ['demo', 'imported']
 const DEMO_ONLY = ['demo']
@@ -68,34 +68,77 @@ export const METRICS = [
     excel: { labels: ['Kart müştərilərinin sayı'], column: 'total' },
     description: 'Günün sonuna qədər kart əlavə etmiş distinct istifadəçilər (sonradan silsələr də).',
   },
+  // Avto hesabat: one-time paid car-history reports, not a subscription.
   {
-    key: 'accident_history_azn3',
-    label: 'Qəza tarixçəsi — 3 AZN',
-    group: 'customers',
+    key: 'auto_report_azn3',
+    label: 'Avto hesabat — 3 AZN',
+    group: 'autoReports',
     type: 'SNAPSHOT',
-    unit: 'USER',
+    unit: 'REPORT',
     availableIn: DEMO_ONLY,
-    description: 'Günün sonuna qeydiyyatda olan, 3 AZN-lik Qəza tarixçəsi paketi olan istifadəçilər.',
+    description: 'Günün sonunadək satılmış (ödənişi uğurlu) 3 AZN-lik hesabatlar — kumulyativ.',
   },
   {
-    key: 'accident_history_azn6',
-    label: 'Qəza tarixçəsi — 6 AZN',
-    group: 'customers',
+    key: 'auto_report_azn6',
+    label: 'Avto hesabat — 6 AZN',
+    group: 'autoReports',
     type: 'SNAPSHOT',
-    unit: 'USER',
+    unit: 'REPORT',
     availableIn: DEMO_ONLY,
-    description: 'Günün sonuna qeydiyyatda olan, 6 AZN-lik Qəza tarixçəsi paketi olan istifadəçilər.',
+    description: 'Günün sonunadək satılmış (ödənişi uğurlu) 6 AZN-lik hesabatlar — kumulyativ.',
   },
   {
-    key: 'accident_history_total',
-    label: 'Qəza tarixçəsi — cəmi (3 + 6 AZN)',
-    group: 'customers',
+    key: 'auto_report_total',
+    label: 'Avto hesabat — cəmi (3 + 6 AZN)',
+    group: 'autoReports',
     type: 'SNAPSHOT',
-    unit: 'USER',
+    unit: 'REPORT',
     availableIn: BOTH,
-    excel: { labels: ['Qəza tarixçəsi sayı'], column: 'total' },
-    description: '3 AZN + 6 AZN paketli istifadəçilərin cəmi (Excel-də "Qəza tarixçəsi sayı").',
+    excel: { labels: ['Avto hesabat sayı'], column: 'total' },
+    description: 'Günün sonunadək satılmış hesabatların cəmi (3 AZN + 6 AZN).',
   },
+  {
+    key: 'auto_report_attempts',
+    label: 'Avto hesabat — ödəniş cəhdləri',
+    group: 'autoReports',
+    type: 'FLOW',
+    unit: 'TRANSACTION',
+    availableIn: DEMO_ONLY,
+    description: 'Gün ərzində hesabat üçün bütün ödəniş cəhdləri (uğurlu + uğursuz).',
+  },
+  {
+    key: 'auto_report_successful',
+    label: 'Avto hesabat — uğurlu ödənişlər',
+    group: 'autoReports',
+    type: 'FLOW',
+    unit: 'TRANSACTION',
+    availableIn: DEMO_ONLY,
+    description: 'Gün ərzində pulu çıxan və hesabatı verilən cəhdlər (satılan hesabatlar).',
+  },
+  {
+    key: 'auto_report_failed',
+    label: 'Avto hesabat — uğursuz ödənişlər',
+    group: 'autoReports',
+    type: 'FLOW',
+    unit: 'TRANSACTION',
+    availableIn: DEMO_ONLY,
+    description: 'Gün ərzində pulu çıxmayan cəhdlər (balans yoxdur, kart rədd edib və s.).',
+  },
+  // The same attempts per package (3 AZN + 6 AZN = the status total above).
+  ...[
+    ['successful', 'uğurlu', 'azn3', '3 AZN'],
+    ['successful', 'uğurlu', 'azn6', '6 AZN'],
+    ['failed', 'uğursuz', 'azn3', '3 AZN'],
+    ['failed', 'uğursuz', 'azn6', '6 AZN'],
+  ].map(([status, statusLabel, pkg, pkgLabel]) => ({
+    key: `auto_report_${status}_${pkg}`,
+    label: `Avto hesabat — ${statusLabel} ödənişlər (${pkgLabel})`,
+    group: 'autoReports',
+    type: 'FLOW',
+    unit: 'TRANSACTION',
+    availableIn: DEMO_ONLY,
+    description: `Gün ərzində ${pkgLabel}-lik hesabat üçün ${statusLabel} ödəniş cəhdləri.`,
+  })),
   {
     key: 'lottery_chances_total',
     label: 'Loto şansları',
@@ -125,6 +168,24 @@ export const METRICS = [
     unit: 'USER',
     availableIn: DEMO_ONLY,
     description: 'Günün sonuna qeydiyyatda olan bütün istifadəçilər (İstifadəçilər siyahısı ilə eyni).',
+  },
+  {
+    key: 'users_active',
+    label: 'Aktiv istifadəçilər',
+    group: 'users',
+    type: 'SNAPSHOT',
+    unit: 'USER',
+    availableIn: DEMO_ONLY,
+    description: 'Günün sonuna hesabı aktiv olan istifadəçilər (Ümumi istifadəçilər − silinənlər).',
+  },
+  {
+    key: 'users_inactive',
+    label: 'Deaktiv istifadəçilər',
+    group: 'users',
+    type: 'SNAPSHOT',
+    unit: 'USER',
+    availableIn: DEMO_ONLY,
+    description: 'Günün sonuna hesabı silinmiş (Silinib) istifadəçilər.',
   },
   {
     key: 'new_users',

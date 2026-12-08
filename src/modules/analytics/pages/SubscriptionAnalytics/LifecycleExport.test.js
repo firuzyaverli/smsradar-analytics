@@ -48,7 +48,7 @@ describe('Abunəlik analitikası — Excel export', () => {
     expect(info).toContain('SMSRadar istifadəçi bazası (bütün panellərlə eyni')
     expect(info).toContain('İmtahan')
     expect(info).toContain('Telefon nömrələri tam göstərilir')
-  }, 20_000)
+  })
 
   it('over the row limit: shows the limit message, nothing is downloaded', async () => {
     const service = createTestService()

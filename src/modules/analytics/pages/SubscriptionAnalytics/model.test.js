@@ -41,7 +41,7 @@ describe('lifecycle page model', () => {
     ])
     expect(d.groups.map((g) => [g.label, g.series.length])).toEqual([['Deaktiv olan', 3]])
     expect(d.titles).toEqual(['Noyabr 2026', 'Dekabr 2026'])
-    expect(d.categories).toEqual(["Noy '26", "Dek '26"])
+    expect(d.categories).toEqual(['Noy', 'Dek'])
     expect(new Set(d.series.map((s) => s.color)).size).toBe(3)
     expect(d.drillOf('P2', 1)).toEqual({ chartId: 'frequencyFlow', categoryId: 'P2', mode: '2026-12' })
   })
@@ -113,7 +113,7 @@ describe('lifecycle page model', () => {
     expect(info['Hesablama rejimi']).toBe('İlk dövr')
     expect(info['Sətir sayı']).toBe('7')
     expect(info).not.toHaveProperty('Populyasiya') // the page has no population filter
-    expect(info['Mənbə']).toBe('SMSRadar istifadəçi bazası (bütün panellərlə eyni; tarixçə 30.06.2024 – 03.12.2026)')
+    expect(info['Mənbə']).toBe('SMSRadar istifadəçi bazası (bütün panellərlə eyni; tarixçə 31.01.2024 – 03.12.2026)')
     expect(lifecycleExportFileName(query, drill)).toBe('smsradar-abunelik-analitikasi_EXAM_2025-01-15_completedDuration-UNKNOWN-firstPeriod.xlsx')
   })
 })
@@ -140,9 +140,9 @@ describe('lifecycle URL params', () => {
     expect(serializeFilters({ dataset: 'demo', service: 'EXAM' }).toString()).toBe('service=EXAM')
   })
   it('validates as-of inside the history and the enums', () => {
-    // the base's history: its first registration (30.06.2024) … the last day
-    expect(parse('asOf=2024-06-30').filters.asOf).toBe('2024-06-30')
-    expect(parse('asOf=2024-06-29').dropped).toEqual(['asOf'])
+    // the base's history: its first registration (31.01.2024) … the last day
+    expect(parse('asOf=2024-01-31').filters.asOf).toBe('2024-01-31')
+    expect(parse('asOf=2024-01-30').dropped).toEqual(['asOf'])
     expect(parse('asOf=2026-12-04').dropped).toEqual(['asOf'])
     // No population filter on the page: any population param (old links) is dropped.
     expect(parse('population=EVER_PAID').dropped).toEqual(['population'])

@@ -27,7 +27,7 @@ describe('buildStatCards', () => {
       'card_customers',
       'lottery',
       'premium_exam',
-      'accidents',
+      'auto_report',
       'users_total',
       'new_users',
       'vehicle_additions',
@@ -48,12 +48,22 @@ describe('buildStatCards', () => {
   })
 
   it('a real 0 stays 0', () => {
-    const c = find(buildStatCards([row('2026-11-30', 'accident_history_total', 0)], 'imported', range), 'accidents')
-    // IMPORTED has only the total (Cəmi); 3 AZN / 6 AZN are not in Excel
-    expect(c.values.map((x) => x.label)).toEqual(['3 AZN', '6 AZN', 'Cəmi (3 + 6)'])
-    expect(c.values[0]).toMatchObject({ value: null, note: NOTE_NOT_IN_DATASET })
-    expect(c.values[2]?.value).toBe(0)
-    expect(c.values[2]?.note).toBeUndefined()
+    const c = find(buildStatCards([row('2026-11-30', 'card_customers_total', 0)], 'imported', range), 'card_customers')
+    expect(c.values[0]?.value).toBe(0)
+    expect(c.values[0]?.note).toBeUndefined()
+  })
+
+  it('Avto hesabat: the interval payment attempts — Uğurlu, Uğursuz, Cəmi cəhd (FLOW; not in Excel)', () => {
+    const days = ['2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30']
+    const rows = days.flatMap((d) => [row(d, 'auto_report_successful', 3, 'demo'), row(d, 'auto_report_failed', 0, 'demo'), row(d, 'auto_report_attempts', 3, 'demo')])
+    const c = find(buildStatCards(rows, 'demo', range), 'auto_report')
+    expect(c).toMatchObject({ title: 'Avto hesabat', kind: 'FLOW', period: '24.11.2026 – 30.11.2026' })
+    expect(c.values.map((x) => [x.label, x.value])).toEqual([
+      ['Uğurlu', 21],
+      ['Uğursuz', 0],
+      ['Cəmi cəhd', 21],
+    ])
+    expect(find(buildStatCards([], 'imported', range), 'auto_report').values[0]).toMatchObject({ value: null, note: NOTE_NOT_IN_DATASET })
   })
 
   it('IMPORTED: inactive and flow metrics are "not in dataset", never derived', () => {
@@ -81,7 +91,7 @@ describe('buildStatCards', () => {
       'premium',
       'exam',
       'licenses',
-      'accidents',
+      'auto_report',
       'users_total',
       'new_users',
       'vehicle_additions',
@@ -89,9 +99,10 @@ describe('buildStatCards', () => {
       'deactivated',
     ])
     for (const id of ['card_customers', 'lottery', 'premium_exam']) expect(find(cards, id).link).toBeUndefined()
-    // Qəza tarixçəsi and Yeni istifadəçilər open İstifadəçilər with its own Qeydiyyat tarixi.
+    // Avto hesabat opens its tab of Abunəlik analitikası at the card's last day (an inclusive as-of date).
+    expect(find(cards, 'auto_report').link).toEqual({ pathname: '/analytics/subscription-analytics', search: '?dataset=imported&service=AUTO_REPORT&asOf=2026-11-30' })
+    // Yeni istifadəçilər opens İstifadəçilər with its own Qeydiyyat tarixi.
     // Links write an exclusive "to"/"regTo": the card's last day 30.11 → 01.12.
-    expect(find(cards, 'accidents').link).toEqual({ pathname: '/analytics/users', search: '?dataset=imported&regTo=2026-12-01' })
     expect(find(cards, 'users_total').link).toEqual({ pathname: '/analytics/users', search: '?dataset=imported&regTo=2026-12-01' })
     expect(find(cards, 'new_users').link?.search).toBe('?dataset=imported&regFrom=2026-11-24&regTo=2026-12-01')
     const premium = new URLSearchParams(find(cards, 'premium').link?.search)

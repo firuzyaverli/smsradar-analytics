@@ -19,8 +19,8 @@ describe('Log sheet model', () => {
       'İmtahan sayı',
       'Sürücülük vəsiqəsinin sayı',
       'Kart müştərilərinin sayı',
-      'Qəza tarixçəsi — 3 AZN',
-      'Qəza tarixçəsi — 6 AZN',
+      'Avto hesabat — 3 AZN',
+      'Avto hesabat — 6 AZN',
       'Shans sayı',
       'Premium + İmtahan aktiv',
     ])
@@ -39,16 +39,16 @@ describe('Log sheet model', () => {
     ])
   })
 
-  it('Qəza tarixçəsi is logged per package (3 AZN, 6 AZN) with no total row; an old total cell is ignored', () => {
-    const old = { ...cell('ACCIDENT_HISTORY_AZN3', '2026-12-01', 'ALL', 1), category: 'ACCIDENT_HISTORY' }
+  it('Avto hesabat is logged per package (3 AZN, 6 AZN) with no total row; cells of removed categories are ignored', () => {
+    const old = cell('REMOVED_CATEGORY', '2026-12-01', 'ALL', 1)
     const m = buildLogMatrix(
-      [cell('ACCIDENT_HISTORY_AZN3', '2026-12-01', 'ALL', 120), cell('ACCIDENT_HISTORY_AZN6', '2026-12-01', 'ALL', 45), old],
+      [cell('AUTO_REPORT_AZN3', '2026-12-01', 'ALL', 120), cell('AUTO_REPORT_AZN6', '2026-12-01', 'ALL', 45), old],
       '2026-12-01',
     )
     const row = (c) => m.rows.find((r) => r.category === c)
-    expect(row('ACCIDENT_HISTORY_AZN3')?.days[0]?.ALL?.value).toBe(120)
-    expect(row('ACCIDENT_HISTORY_AZN6')?.days[0]?.ALL?.value).toBe(45)
-    expect(row('ACCIDENT_HISTORY')).toBeUndefined()
+    expect(row('AUTO_REPORT_AZN3')?.days[0]?.ALL?.value).toBe(120)
+    expect(row('AUTO_REPORT_AZN6')?.days[0]?.ALL?.value).toBe(45)
+    expect(row('REMOVED_CATEGORY')).toBeUndefined()
     expect(m.filled).toBe(2)
   })
 
@@ -59,7 +59,7 @@ describe('Log sheet model', () => {
   })
 })
 
-describe('single-field rows (Kart, Loto, Qəza tarixçəsi, Premium + İmtahan aktiv)', () => {
+describe('single-field rows (Kart, Loto, Avto hesabat, Premium + İmtahan aktiv)', () => {
   it('only Hamısı: an Aktiv value (e.g. from an older version) is ignored', () => {
     const m = buildLogMatrix([cell('CARD_CUSTOMERS', '2026-11-30', 'ACTIVE', 5), cell('CARD_CUSTOMERS', '2026-11-30', 'ALL', 7), cell('EXAM', '2026-11-30', 'ACTIVE', 3)], '2026-12-03')
     const day = (c) => m.rows.find((r) => r.category === c)?.days[0]
@@ -70,7 +70,7 @@ describe('single-field rows (Kart, Loto, Qəza tarixçəsi, Premium + İmtahan a
   })
 
   it('a Set never targets their Aktiv cell', () => {
-    const filters = [{ card: 'ADDED' }, { lottery: 'WITH' }, { accident: 'AZN_3' }, { accident: 'AZN_6' }, { exam: 'ACTIVE', premium: 'ACTIVE' }, { card: 'ADDED', status: 'ACTIVE' }]
+    const filters = [{ card: 'ADDED' }, { lottery: 'WITH' }, { report: 'AZN_3' }, { report: 'AZN_6' }, { exam: 'ACTIVE', premium: 'ACTIVE' }, { card: 'ADDED', status: 'ACTIVE' }]
     for (const f of filters) {
       const t = suggestLogTarget(f)
       expect(t && ALL_ONLY_CATEGORIES.includes(t.category)).toBe(true)
@@ -87,9 +87,9 @@ describe('Set suggestion from İstifadəçilər filters', () => {
     [{ exam: 'ACTIVE', status: 'ACTIVE' }, { category: 'EXAM', column: 'ACTIVE' }],
     [{ exam: 'ACTIVE', premium: 'ACTIVE' }, { category: 'PREMIUM_EXAM_ACTIVE', column: 'ALL' }],
     [{ exam: 'ACTIVE', premium: 'INACTIVE' }, null],
-    [{ accident: 'AZN_3' }, { category: 'ACCIDENT_HISTORY_AZN3', column: 'ALL' }],
-    [{ accident: 'AZN_6', status: 'ACTIVE' }, { category: 'ACCIDENT_HISTORY_AZN6', column: 'ALL' }],
-    [{ accident: 'AZN_6', premium: 'ACTIVE' }, null],
+    [{ report: 'AZN_3' }, { category: 'AUTO_REPORT_AZN3', column: 'ALL' }],
+    [{ report: 'AZN_6', status: 'ACTIVE' }, { category: 'AUTO_REPORT_AZN6', column: 'ALL' }],
+    [{ report: 'AZN_6', premium: 'ACTIVE' }, null],
     [{ status: 'ACTIVE' }, null],
     [{ vehicles: 'ACTIVE' }, { category: 'VEHICLES', column: 'ACTIVE' }],
     [{ vehicles: 'OPEN' }, { category: 'VEHICLES', column: 'ALL' }],
@@ -98,7 +98,7 @@ describe('Set suggestion from İstifadəçilər filters', () => {
     [{ licenses: 'ACTIVE', status: 'ACTIVE' }, { category: 'DRIVING_LICENSES', column: 'ACTIVE' }],
     [{ vehicles: 'ACTIVE', licenses: 'ACTIVE' }, null],
     [{ exam: 'ACTIVE', premium: 'ACTIVE', vehicles: 'ACTIVE' }, null],
-    [{ licenses: 'ACTIVE', accident: 'AZN_3' }, null],
+    [{ licenses: 'ACTIVE', report: 'AZN_3' }, null],
     [{ card: 'ADDED' }, { category: 'CARD_CUSTOMERS', column: 'ALL' }],
     [{ card: 'ADDED', status: 'ACTIVE' }, { category: 'CARD_CUSTOMERS', column: 'ALL' }],
     [{ card: 'ADDED', premium: 'ACTIVE' }, null],

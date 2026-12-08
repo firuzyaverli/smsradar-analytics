@@ -170,8 +170,8 @@ function SubscriptionsContent(ctx) {
   const fixedParams = useMemo(() => ({ service: tab }), [tab])
   const fixedInfo = useMemo(() => [['Xidmət', SERVICE_LABELS[tab]]], [tab])
   const table = useMemo(() => tableFor(tab), [tab])
-  // A new tab starts on page 1; the old Qəza tarixçəsi param is dropped.
-  const selectTab = (value) => setFilters({ service: value, accident: undefined, page: undefined })
+  // A new tab starts on page 1.
+  const selectTab = (value) => setFilters({ service: value, page: undefined })
 
   const onTabKey = (e, i) => {
     const delta = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0

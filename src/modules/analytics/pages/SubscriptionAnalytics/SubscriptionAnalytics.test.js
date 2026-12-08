@@ -77,7 +77,7 @@ describe('Abunəlik analitikası page', () => {
     const service = createTestService()
     const { router } = renderApp({ path: PATH, service })
     await ready()
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Premium', 'İmtahan', 'Avtomobillər', 'Vəsiqələr'])
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Premium', 'İmtahan', 'Avtomobillər', 'Vəsiqələr', 'Avto hesabat'])
     for (const [name, id] of [['Avtomobillər', 'VEHICLES'], ['Vəsiqələr', 'LICENSES']]) {
       fireEvent.click(screen.getByRole('tab', { name }))
       await waitFor(() => expect(search(router)).toBe(`?service=${id}`))
@@ -88,6 +88,40 @@ describe('Abunəlik analitikası page', () => {
       await waitFor(() => expect(cardValue('active')).toBe(String(summary.data.cards.active.value)))
     }
   }, 20_000) // two tabs over the full subscription base
+
+  it('Avto hesabat tab: one-time reports, not a subscription — attempts (Uğurlu / Uğursuz, 3 / 6 AZN), users, months and days; every number opens its list', async () => {
+    const service = createTestService()
+    const { router } = renderApp({ path: PATH, service })
+    await ready()
+    fireEvent.click(screen.getByRole('tab', { name: 'Avto hesabat' }))
+    await waitFor(() => expect(search(router)).toBe('?service=AUTO_REPORT'))
+    await screen.findByText(/Abunəlik deyil, birdəfəlik ödənişdir/)
+    await waitFor(() => expect(document.querySelectorAll('[data-chart^="lifecycle-autoReport-"]')).toHaveLength(2))
+    await waitFor(() => expect(document.querySelectorAll('[data-chart][data-state="LOADING"]')).toHaveLength(0))
+    // no lifecycle wording on this tab
+    expect(screen.queryByText('Hazırda aktiv istifadəçilər')).toBeNull()
+
+    const { cards } = (await service.getAutoReportSummary({ dataset: 'demo', asOf: AS_OF })).data
+    expect(cardValue('total')).toBe(String(cards.total))
+    const part = (id) => document.querySelector(`[data-total-part="${id}"] [data-value]`).getAttribute('data-value')
+    expect([part('success'), part('failed'), part('successAzn3'), part('successAzn6')]).toEqual([cards.success, cards.failed, cards.successAzn3, cards.successAzn6].map(String))
+    for (const id of ['buyers', 'repeatBuyers', 'failedOnly']) expect(cardValue(id)).toBe(String(cards[id]))
+    expect(chart('autoReport-monthly').textContent).toContain('Aylar üzrə ödəniş cəhdləri')
+    expect(chart('autoReport-daily').textContent).toContain('Günlər üzrə ödəniş cəhdləri')
+
+    // Uğurlu → the sold reports' list (payment attempts)
+    fireEvent.click(within(document.querySelector('[data-total-part="success"]')).getByRole('button', { name: /^Uğurlu: .* siyahını aç$/ }))
+    const drawer = await screen.findByRole('dialog', { name: 'Uğurlu' })
+    await waitFor(() => expect(within(drawer).getByTestId('drill-total')).toHaveTextContent(shown(cards.success)))
+    const headers = within(drawer).getAllByRole('columnheader').map((h) => h.textContent)
+    expect(headers).toEqual(expect.arrayContaining(['Tranzaksiya ID', 'Tarix', 'User ID', 'Mobil', 'Paket', 'Avtomobil', 'Status', 'Səbəb']))
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Bağla' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    // the day chart's month picker
+    fireEvent.change(screen.getByLabelText('Ay'), { target: { value: '2026-11' } })
+    await waitFor(() => expect(chart('autoReport-daily').textContent).toContain('Noyabr 2026'))
+  }, 20_000)
 
   it('service tab switch: one loader until every load of the tab is done, then the new tab\'s data at once', async () => {
     const service = createTestService()

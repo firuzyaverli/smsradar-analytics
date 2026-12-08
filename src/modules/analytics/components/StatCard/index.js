@@ -4,10 +4,10 @@ import {
   CirclePlus,
   CreditCard,
   Crown,
+  FileSearch,
   GraduationCap,
   IdCard,
   Lock,
-  ShieldAlert,
   Sparkles,
   Ticket,
   TrendingDown,
@@ -28,14 +28,14 @@ const CARD_LOOK = {
   card_customers: { icon: CreditCard, tone: 'blue' },
   lottery: { icon: Ticket, tone: 'orange' },
   premium_exam: { icon: Sparkles, tone: 'violet' },
-  accidents: { icon: ShieldAlert, tone: 'red' },
+  auto_report: { icon: FileSearch, tone: 'red' },
   users_total: { icon: Users, tone: 'violet' },
   new_users: { icon: UserPlus, tone: 'teal' },
   vehicle_additions: { icon: CirclePlus, tone: 'blue' },
   activated: { icon: TrendingUp, tone: 'teal' },
   deactivated: { icon: TrendingDown, tone: 'red' },
 }
-/** Breakdown dots: Aktiv / 3 AZN = teal, Deaktiv / 6 AZN = orange. */
+/** Breakdown dots: Aktiv / Uğurlu = teal, Deaktiv / Uğursuz = orange. */
 const BREAKDOWN_TONES = ['teal', 'orange']
 
 /**

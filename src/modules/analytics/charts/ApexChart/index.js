@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { CHART_HEIGHT, donutOptions, monthlyChartOptions, timeChartOptions } from '../options'
+import { CHART_HEIGHT, donutOptions, monthlyChartOptions } from '../options'
 import { usePendingLoad } from '../../hooks/pendingQueries'
 
 /** ApexCharts is loaded lazily: it never enters the main bundle. */
@@ -8,19 +8,6 @@ const ReactApexChart = lazy(() => import('../apexCore'))
 function Fallback() {
   usePendingLoad(true)
   return <div className="animate-pulse rounded-[var(--radius-card)] bg-neutral-bg" style={{ height: CHART_HEIGHT }} />
-}
-
-export function TimeChart({ data, type, stacked }) {
-  return (
-    <Suspense fallback={<Fallback />}>
-      <ReactApexChart
-        type={type}
-        height={CHART_HEIGHT}
-        options={timeChartOptions(data, type, stacked)}
-        series={data.series.map((s) => ({ name: s.name, data: s.data }))}
-      />
-    </Suspense>
-  )
 }
 
 export function DonutChart({ data }) {

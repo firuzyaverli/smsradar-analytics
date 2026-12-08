@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { findMetricByExcelLabel, getMetric, isMetricAvailable, METRICS, normalizeMetricLabel } from './metrics'
 
 describe('metric registry', () => {
-  it('has the 31 approved metrics with unique keys and complete definitions', () => {
-    expect(METRICS).toHaveLength(31)
-    expect(new Set(METRICS.map((m) => m.key)).size).toBe(31)
+  it('has the 40 approved metrics with unique keys and complete definitions', () => {
+    expect(METRICS).toHaveLength(40)
+    expect(new Set(METRICS.map((m) => m.key)).size).toBe(40)
     for (const m of METRICS) {
       expect(m.label).not.toBe('')
       expect(['SNAPSHOT', 'FLOW', 'UNIQUE_FLOW']).toContain(m.type)
@@ -18,6 +18,9 @@ describe('metric registry', () => {
     expect(getMetric('new_users')?.type).toBe('FLOW')
     expect(getMetric('unique_vehicles_added')?.type).toBe('UNIQUE_FLOW')
     expect(getMetric('unique_charged_subscriptions')?.unit).toBe('SUBSCRIPTION')
+    // Avto hesabat: sold reports up to the day (cumulative) and the day's payment attempts
+    expect(getMetric('auto_report_total')).toMatchObject({ type: 'SNAPSHOT', unit: 'REPORT', label: 'Avto hesabat — cəmi (3 + 6 AZN)' })
+    expect(getMetric('auto_report_attempts')).toMatchObject({ type: 'FLOW', unit: 'TRANSACTION' })
   })
 
   it('IMPORTED: inactive snapshots and flows are unavailable (never derived from total − active)', () => {
@@ -34,7 +37,7 @@ describe('metric registry', () => {
       'licenses_active',
       'licenses_total',
       'card_customers_total',
-      'accident_history_total',
+      'auto_report_total',
       'lottery_chances_total',
       'premium_exam_active_users',
     ])
@@ -49,7 +52,7 @@ describe('Excel label mapping (screenshot labels, two-level header)', () => {
     ['İmtahan sayı', 'total', 'exam_total'],
     ['Sürücülük vəsiqəsinin sayı', 'active', 'licenses_active'],
     ['Kart müştərilərinin sayı', 'total', 'card_customers_total'],
-    ['Qəza tarixçəsi sayı', 'total', 'accident_history_total'],
+    ['Avto hesabat sayı', 'total', 'auto_report_total'],
     ['Shans sayi', 'total', 'lottery_chances_total'],
     ['Şans sayı', 'total', 'lottery_chances_total'],
     ['Premium +Imtahan aktiv', 'total', 'premium_exam_active_users'],
@@ -64,7 +67,7 @@ describe('Excel label mapping (screenshot labels, two-level header)', () => {
   })
 
   it('empty "Aktiv" cells of total-only metrics are not applicable, not missing data', () => {
-    for (const label of ['Kart müştərilərinin sayı', 'Qəza tarixçəsi sayı', 'Shans sayi', 'Premium +Imtahan aktiv']) {
+    for (const label of ['Kart müştərilərinin sayı', 'Avto hesabat sayı', 'Shans sayi', 'Premium +Imtahan aktiv']) {
       expect(findMetricByExcelLabel(label, 'active')).toBeUndefined()
     }
   })

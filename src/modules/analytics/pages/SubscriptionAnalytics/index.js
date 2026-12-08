@@ -1,8 +1,7 @@
 import { CircleCheck, History, LogOut, RotateCcw, UserRound, UserX, Users } from 'lucide-react'
-import { useCallback, useId, useMemo, useRef, useState } from 'react'
-import { MonthlyChart } from '../../charts'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { LIFECYCLE_CATEGORY_COLORS } from '../../charts/palette'
-import { ChartCard, DateInput, ErrorState, KPI_CARD_CLASS, KpiHead, KpiWatermark, LoadingGate, LoadingSkeleton, PageHeader, RefreshButton, UnavailableState } from '../../components'
+import { DateInput, ErrorState, KPI_CARD_CLASS, KpiHead, KpiWatermark, LoadingGate, LoadingSkeleton, PageHeader, RefreshButton, UnavailableState } from '../../components'
 import { useServiceQuery } from '../../hooks/useServiceQuery'
 import { useUrlFilters } from '../../hooks/useUrlFilters'
 import { usePermission } from '../../permissions'
@@ -12,11 +11,15 @@ import {
   LIFECYCLE_DATASET,
   lifecycleTextsOf,
 } from '../../registry/lifecycleMetrics'
+import { AUTO_REPORT_SERVICE, AUTO_REPORT_TITLE } from '../../registry/autoReportMetrics'
 import { SERVICE_LABELS } from '../../registry/labels'
 import { useAnalyticsService } from '../../services/ServiceContext'
 import { formatDisplayDate, formatDisplayDateTime } from '../../utils/dates'
 import { formatNumber } from '../../utils/format'
+import { AutoReportContent } from './AutoReportContent'
+import { AutoReportDrawer } from './AutoReportDrawer'
 import { LifecycleDrawer } from './LifecycleDrawer'
+import { MonthlyCard } from './MonthlyCard'
 import {
   cardRelationOf,
   chartTrendData,
@@ -30,6 +33,9 @@ import {
 } from './model'
 
 const TITLE = 'Abunəlik analitikası'
+
+/** Tab labels: the subscription services + Avto hesabat (one-time reports, its own content). */
+const TAB_LABELS = { ...SERVICE_LABELS, [AUTO_REPORT_SERVICE]: AUTO_REPORT_TITLE }
 
 export const LIFECYCLE_UNAVAILABLE_MESSAGE =
   'Abunəlik analitikasının hesablanması üçün istifadəçilərin tarixi abunəlik məlumatları tələb olunur.'
@@ -84,8 +90,10 @@ export function SubscriptionAnalyticsPage() {
   const [drill, setDrill] = useState(null)
   const tabRefs = useRef([])
 
+  const isAutoReport = svc === AUTO_REPORT_SERVICE
   const loadSummary = useMemo(
-    () => () => service.getLifecycleSummary({ dataset, service: svc, asOf, population }),
+    () => () =>
+      svc === AUTO_REPORT_SERVICE ? service.getAutoReportSummary({ dataset, asOf }) : service.getLifecycleSummary({ dataset, service: svc, asOf, population }),
     [service, dataset, svc, asOf, population],
   )
   const summary = useLifecycleQuery(loadSummary, refreshToken)
@@ -128,7 +136,8 @@ export function SubscriptionAnalyticsPage() {
     </>
   )
 
-  const result = summary.result
+  // While a tab switch reloads, the previous result may be the other kind (lifecycle ↔ Avto hesabat): not shown.
+  const result = summary.result?.data && ('segments' in summary.result.data) === isAutoReport ? undefined : summary.result
   const generatedAt = result?.generatedAt
 
   return (
@@ -163,7 +172,7 @@ export function SubscriptionAnalyticsPage() {
               onClick={() => selectTab(value)}
               className={`-mb-px border-b-2 px-4 py-2 text-body ${selected ? 'border-primary font-semibold text-primary' : 'border-transparent text-text-secondary hover:text-text-primary'}`}
             >
-              {SERVICE_LABELS[value]}
+              {TAB_LABELS[value]}
             </button>
           )
         })}
@@ -177,6 +186,8 @@ export function SubscriptionAnalyticsPage() {
           <LoadingSkeleton rows={4} />
         ) : result.availability === 'UNAVAILABLE' ? (
           <UnavailableState title="Seçilmiş parametrlər üzrə hesablama mümkün deyil" />
+        ) : isAutoReport ? (
+          <AutoReportContent result={result} query={query} refreshToken={refreshToken} canDrill={canDrill} onDrill={openDrill} />
         ) : (
           <>
             <p className="-mt-2 text-caption text-text-secondary">
@@ -214,7 +225,7 @@ export function SubscriptionAnalyticsPage() {
         )}
       </LoadingGate>
 
-      {drill && <LifecycleDrawer drill={drill} onClose={() => setDrill(null)} />}
+      {drill && (drill.query.service === AUTO_REPORT_SERVICE ? <AutoReportDrawer drill={drill} onClose={() => setDrill(null)} /> : <LifecycleDrawer drill={drill} onClose={() => setDrill(null)} />)}
     </>
   )
 }
@@ -371,64 +382,6 @@ function LifecycleChart({ def, query, refreshToken, onDrill, children }) {
 
 /** "<what is counted> · Yanvar 2026 – Dekabr 2026". */
 const periodOf = (note, data, asOf) => `${note} · ${data?.months.length ? `${data.titles[0]} – ${data.titles.at(-1)}` : monthLabel(asOf.slice(0, 7))}`
-
-/** Chart card of a month-by-month chart + the keyboard / screen-reader path to its lists. */
-function MonthlyCard({ id, wide, title, period, state, data, onRetry, onDrill, children }) {
-  const select = onDrill && data ? (s, i) => s >= 0 && i >= 0 && data.series[s].data[i] > 0 && onDrill(data.drillOf(data.series[s].id, i)) : undefined
-  return (
-    <div className={`flex min-w-0 flex-col gap-3${wide ? ' xl:col-span-2' : ''}`}>
-      <ChartCard
-        id={`lifecycle-${id}`}
-        title={title}
-        period={period}
-        state={state}
-        unavailableMessage="Seçilmiş parametrlər üzrə hesablama mümkün deyil"
-        table={data?.table}
-        onRetry={onRetry}
-      >
-        {data && <MonthlyChart data={data} onSelect={select} />}
-      </ChartCard>
-      {data && onDrill && data.months.length > 0 && <MonthChips title={title} data={data} onDrill={onDrill} />}
-      {children}
-    </div>
-  )
-}
-
-/** Month picker + one chip per category of that month (latest month by default). */
-function MonthChips({ title, data, onDrill }) {
-  const monthId = useId()
-  const [picked, setPicked] = useState(null)
-  const i = data.months.includes(picked) ? data.months.indexOf(picked) : data.months.length - 1
-  return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <label htmlFor={monthId} className="sr-only">
-        {title}: ay
-      </label>
-      <select id={monthId} value={data.months[i]} onChange={(e) => setPicked(e.target.value)} className="h-7 rounded-[var(--radius-control)] border border-border bg-card px-2 text-caption">
-        {data.months.map((m, n) => (
-          <option key={m} value={m}>
-            {data.titles[n]}
-          </option>
-        ))}
-      </select>
-      <ul aria-label={`${title}: kateqoriyalar`} className="contents">
-        {data.chips.map((s) => (
-          <li key={s.id}>
-            <button
-              type="button"
-              disabled={s.data[i] === 0}
-              onClick={() => onDrill(data.drillOf(s.id, i))}
-              className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border bg-card px-2.5 text-caption text-text-primary hover:bg-neutral-bg disabled:opacity-50"
-            >
-              <span className="size-2 rounded-full" style={{ background: s.color }} aria-hidden="true" />
-              {s.name}: <span className="tabular-nums">{formatNumber(s.data[i])}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
-  )
-}
 
 /** Cumulative indicators by first activation (overlapping; last 12 m + older + unknown = active; empty unknown hidden). */
 function CumulativeIndicators({ query, refreshToken, onDrill }) {

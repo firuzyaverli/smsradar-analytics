@@ -13,7 +13,6 @@ export const SUBSCRIPTION_STATUS_LABELS = {
   NO_BALANCE: 'Balans yoxdur',
   PENDING: 'Gözləmədə',
   CANCELLED: 'Ləğv edilib',
-  UNKNOWN: 'Naməlum',
 }
 
 export const USER_PRODUCT_STATUS_LABELS = {
@@ -43,9 +42,14 @@ export const LOTTERY_FILTER_LABELS = {
   WITH: 'Loto şansı',
 }
 
-export const ACCIDENT_HISTORY_PLAN_LABELS = {
+export const AUTO_REPORT_PACKAGE_LABELS = {
   AZN_3: '3 AZN',
   AZN_6: '6 AZN',
+}
+
+export const AUTO_REPORT_STATUS_LABELS = {
+  SUCCESS: 'Uğurlu',
+  FAILED: 'Uğursuz',
 }
 
 export const LOG_CATEGORY_LABELS = {
@@ -54,8 +58,8 @@ export const LOG_CATEGORY_LABELS = {
   EXAM: 'İmtahan sayı',
   DRIVING_LICENSES: 'Sürücülük vəsiqəsinin sayı',
   CARD_CUSTOMERS: 'Kart müştərilərinin sayı',
-  ACCIDENT_HISTORY_AZN3: 'Qəza tarixçəsi — 3 AZN',
-  ACCIDENT_HISTORY_AZN6: 'Qəza tarixçəsi — 6 AZN',
+  AUTO_REPORT_AZN3: 'Avto hesabat — 3 AZN',
+  AUTO_REPORT_AZN6: 'Avto hesabat — 6 AZN',
   CHANCE: 'Shans sayı',
   PREMIUM_EXAM_ACTIVE: 'Premium + İmtahan aktiv',
 }
@@ -79,21 +83,17 @@ export const PLATFORM_LABELS = {
   WEB: 'Web',
   SMS: 'SMS',
   OTHER: 'Digər',
-  UNKNOWN: 'Naməlum',
 }
 
 export const CHARGE_METHOD_LABELS = {
   BANK_CARD: 'Bank kartı',
   MOBILE_BALANCE: 'Mobil balans',
   OTHER: 'Digər',
-  UNKNOWN: 'Naməlum',
 }
 
 export const CHARGE_STATUS_LABELS = {
   SUCCESS: 'Uğurlu',
   FAILED: 'Uğursuz',
-  PENDING: 'Gözləmədə',
-  UNKNOWN: 'Naməlum',
 }
 
 export const ERROR_CODE_LABELS = {
@@ -104,13 +104,11 @@ export const ERROR_CODE_LABELS = {
   NETWORK_ERROR: 'Şəbəkə xətası',
   TIMEOUT: 'Vaxt limiti aşıldı',
   SUBSCRIPTION_INACTIVE: 'Abunəlik aktiv deyil',
-  UNKNOWN_ERROR: 'Naməlum xəta',
 }
 
 export const ADDITION_TYPE_LABELS = {
   FIRST_ADDITION: 'İlk əlavə',
   RE_ADDITION: 'Təkrar əlavə',
-  UNKNOWN: 'Naməlum',
 }
 
 export const DATASET_LABELS = {

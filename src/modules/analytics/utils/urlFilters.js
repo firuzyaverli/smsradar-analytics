@@ -1,5 +1,5 @@
 import {
-  ACCIDENT_HISTORY_PLANS,
+  AUTO_REPORT_PACKAGES,
   CARD_FILTERS,
   CHARGE_METHODS,
   CHARGE_STATUSES,
@@ -58,7 +58,7 @@ export const PAGE_PARAMS = {
     licenses: enumOf(SERVICE_FILTERS),
     exam: enumOf(SERVICE_FILTERS),
     premium: enumOf(SERVICE_FILTERS),
-    accident: enumOf(ACCIDENT_HISTORY_PLANS),
+    report: enumOf(AUTO_REPORT_PACKAGES),
     lottery: enumOf(LOTTERY_FILTERS),
     card: enumOf(CARD_FILTERS),
     status: enumOf(USER_ACCOUNT_STATUSES),
@@ -76,14 +76,14 @@ export const PAGE_PARAMS = {
   subscriptions: {
     // one table: a row per user with all of their subscriptions
     service: enumOf(SERVICES),
-    accident: enumOf(ACCIDENT_HISTORY_PLANS),
     // the tables list only existing, billable subscriptions: Aktiv and Balans yoxdur
     status: enumOf(['ACTIVE', 'NO_BALANCE']),
     sortBy: enumOf(['userId']),
     ...PAGED,
   },
   lifecycle: {
-    service: enumOf(['PREMIUM', 'EXAM', 'VEHICLES', 'LICENSES']),
+    // AUTO_REPORT = Avto hesabat (one-time reports, not a subscription — its own tab)
+    service: enumOf(['PREMIUM', 'EXAM', 'VEHICLES', 'LICENSES', 'AUTO_REPORT']),
     asOf: (v) => isValidCalendarDate(v) && isWithin(v, demoHistoryFrom(DEMO_CONFIG), DEMO_CONFIG.referenceDate),
     tenureMode: enumOf(['firstActivation', 'currentContinuous', 'totalActive']),
     completedDurationMode: enumOf(['lastCompletedPeriod', 'firstPeriod', 'totalActive']),
@@ -119,7 +119,7 @@ const ORDER = [
   'licenses',
   'exam',
   'premium',
-  'accident',
+  'report',
   'lottery',
   'card',
   'regFrom',

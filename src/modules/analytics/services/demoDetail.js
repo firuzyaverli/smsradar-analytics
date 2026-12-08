@@ -38,6 +38,19 @@ function chanceDaysOf(ds) {
   return out
 }
 
+/** Avto hesabat: days of every user's sold reports per package (userId → { AZN_3: [...], AZN_6: [...] }), sorted. */
+function reportDaysOf(ds) {
+  const out = new Map()
+  for (const r of ds.autoReports) {
+    if (r.status !== 'SUCCESS') continue
+    let byPackage = out.get(r.userId)
+    if (!byPackage) out.set(r.userId, (byPackage = { AZN_3: [], AZN_6: [] }))
+    byPackage[r.package].push(calendarDateOf(r.attemptedAt))
+  }
+  for (const byPackage of out.values()) for (const days of Object.values(byPackage)) days.sort()
+  return out
+}
+
 /** Number of sorted days ≤ asOf (binary search). */
 function countUpTo(days, asOf) {
   if (!days) return 0
@@ -58,6 +71,7 @@ function indexes(ds) {
       userById: new Map(ds.users.map((u) => [u.userId, u])),
       subById: new Map(ds.subscriptions.map((s) => [s.subscriptionId, s])),
       chanceDays: chanceDaysOf(ds),
+      reportDays: reportDaysOf(ds),
     }
     indexCache.set(ds, ix)
   }
@@ -109,10 +123,13 @@ function servicesOn(ds, day) {
   return byUser
 }
 
-/** Loto şansları are counted up to the list's last day (`to`), like the daily total. */
+/**
+ * Loto şansları and Avto hesabat (sold reports per package) are counted up to the list's last
+ * day (`to`), like the daily totals.
+ */
 export function listUsers(ds, q) {
   const { search, phone } = textOf(q)
-  const { chanceDays } = indexes(ds)
+  const { chanceDays, reportDays } = indexes(ds)
   const services = servicesOn(ds, q.to)
   const rows = ds.users
     .filter(
@@ -120,7 +137,6 @@ export function listUsers(ds, q) {
         inRange(u.registeredAt, q.from, q.to) &&
         (!q.platform || u.platform === q.platform) &&
         (!q.accountStatus || u.accountStatus === q.accountStatus) &&
-        (!q.accidentHistory || u.accidentHistory === q.accidentHistory) &&
         matchesId(u.userId, q.userId) &&
         matchesMaskedPhone(u.maskedPhone, phone) &&
         (!search || idContains(u.userId, search) || matchesMaskedPhone(u.maskedPhone, search)),
@@ -128,6 +144,10 @@ export function listUsers(ds, q) {
     .map(({ cardFrom: _cf, cardUntil: _cu, cardFirstAt, ...account }) => ({
       ...account,
       lotteryChances: countUpTo(chanceDays.get(account.userId), q.to),
+      autoReports: {
+        AZN_3: countUpTo(reportDays.get(account.userId)?.AZN_3, q.to),
+        AZN_6: countUpTo(reportDays.get(account.userId)?.AZN_6, q.to),
+      },
       // Up to the list's last day: added a card at any time until then (even if removed later).
       hasCard: !!cardFirstAt && cardFirstAt <= q.to,
       services: services.get(account.userId) ?? emptyServices(),
@@ -135,10 +155,17 @@ export function listUsers(ds, q) {
     // A service filter keeps users with at least one subscription it counts (ANY: any status).
     .filter((u) => SERVICES.every((s) => !q.services?.[s] || matching(u.services[s], q.services[s]).length > 0))
     .filter((u) => (!q.lottery || u.lotteryChances > 0) && (!q.card || u.hasCard))
+    // Avto hesabat package: bought at least one report of it by the day.
+    .filter((u) => !q.autoReport || u.autoReports[q.autoReport] > 0)
   const page = listPage(rows, q, USER_SORT, 'registeredAt', (u) => u.userId)
   // Sums over ALL filtered rows: Loto şansları, and per service the subscriptions the filter
   // counts — with no other filter these equal the daily totals (Aktiv / Hamısı).
-  const sums = { lotteryChances: rows.reduce((n, u) => n + u.lotteryChances, 0) }
+  const sums = {
+    lotteryChances: rows.reduce((n, u) => n + u.lotteryChances, 0),
+    // Avto hesabat: the reports sold by the day (Log "Avto hesabat — 3 / 6 AZN" = auto_report_azn3 / _azn6).
+    autoReportAzn3: rows.reduce((n, u) => n + u.autoReports.AZN_3, 0),
+    autoReportAzn6: rows.reduce((n, u) => n + u.autoReports.AZN_6, 0),
+  }
   for (const s of SERVICES) sums[s] = rows.reduce((n, u) => n + matching(u.services[s], q.services?.[s]).length, 0)
   return { ...page, sums }
 }
@@ -250,8 +277,8 @@ const SUBSCRIPTION_USER_SORT = {
 const emptyServices = () => ({ VEHICLES: [], PREMIUM: [], EXAM: [], LICENSES: [] })
 
 /**
- * User view: one row per user registered by `to` who has a subscription on `to` or a
- * Qəza tarixçəsi package. Statuses are the snapshot of `to` — never inferred.
+ * User view: one row per user registered by `to` who has a subscription on `to`.
+ * Statuses are the snapshot of `to` — never inferred.
  */
 export function listSubscriptionUsers(ds, q) {
   const { search, phone } = textOf(q)
@@ -267,9 +294,8 @@ export function listSubscriptionUsers(ds, q) {
   for (const u of ds.users) {
     if (calendarDateOf(u.registeredAt) > q.to) continue
     const services = byUser.get(u.userId)
-    if (!services && !u.accidentHistory) continue
-    if (q.service && !services?.[q.service].length) continue
-    if (q.accidentHistory && u.accidentHistory !== q.accidentHistory) continue
+    if (!services) continue
+    if (q.service && !services[q.service].length) continue
     // the phone filter / search match the full number (it is shown unmasked)
     const fullPhone = fullPhoneOf(u.userId, u.maskedPhone)
     if (!matchesId(u.userId, q.userId) || !matchesMaskedPhone(fullPhone, phone)) continue
@@ -279,8 +305,7 @@ export function listSubscriptionUsers(ds, q) {
       maskedPhone: u.maskedPhone,
       phone: fullPhone,
       date: q.to,
-      services: services ?? emptyServices(),
-      accidentHistory: u.accidentHistory,
+      services,
     })
   }
   return listPage(rows, q, SUBSCRIPTION_USER_SORT, 'userId', (r) => r.userId)

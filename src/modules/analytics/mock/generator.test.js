@@ -216,6 +216,21 @@ describe('aggregates reconcile with detail rows', () => {
     expect((metric('premium_total', day) ?? 0) - (metric('premium_active', day) ?? 0)).toBeGreaterThan(metric('premium_inactive', day) ?? 0)
   })
 
+  it('users: Aktiv + Deaktiv = Ümumi; Deaktiv = accounts deleted (Silinib) by the day, the last day = the Silinib users', () => {
+    for (const day of ['2026-11-01', '2026-11-15', '2026-11-30']) {
+      const registered = ds.users.filter((u) => calendarDateOf(u.registeredAt) <= day)
+      const deleted = registered.filter((u) => u.deletedOn && u.deletedOn <= day).length
+      expect(metric('users_inactive', day)).toBe(deleted)
+      expect(metric('users_active', day)).toBe(registered.length - deleted)
+      expect((metric('users_active', day) ?? 0) + (metric('users_inactive', day) ?? 0)).toBe(metric('users_total', day))
+    }
+    expect(metric('users_inactive', SMALL.to)).toBe(ds.users.filter((u) => u.accountStatus === 'DELETED').length)
+    expect(metric('users_inactive', SMALL.to)).toBeGreaterThan(metric('users_inactive', SMALL.from) ?? 0)
+    for (const u of ds.users) {
+      if (u.deletedOn) expect(u.deletedOn >= calendarDateOf(u.registeredAt) && u.deletedOn <= SMALL.to).toBe(true)
+    }
+  })
+
   it('interval unique vehicles ≤ sum of daily unique values (daily uniques are never summed)', () => {
     const from = '2026-11-01'
     const to = '2026-11-30'
@@ -249,4 +264,15 @@ describe('billing calendar', () => {
     const days = new Set(full.charges.map((c) => calendarDateOf(new Date(c.chargedAt))))
     for (const d of eachDay(DEMO_CONFIG.from, DEMO_CONFIG.to)) expect(days.has(d), d).toBe(true)
   }, 60_000)
+})
+
+describe('real SMSRadar statuses only — no "Naməlum", no pending charge (user, 08.12.2026)', () => {
+  it('charges are Uğurlu or Uğursuz; no unknown platform, payment method, addition type, error or subscription status', () => {
+    const d = getDemoDataset(SMALL)
+    expect(new Set(d.charges.map((c) => c.status))).toEqual(new Set(['SUCCESS', 'FAILED']))
+    expect(d.users.some((u) => u.platform === 'UNKNOWN')).toBe(false)
+    expect(d.charges.some((c) => c.method === 'UNKNOWN' || c.errorCode === 'UNKNOWN_ERROR')).toBe(false)
+    expect(d.vehicleAdditions.some((v) => v.additionType === 'UNKNOWN')).toBe(false)
+    expect(d.subscriptionEvents.some((e) => e.status === 'UNKNOWN')).toBe(false)
+  })
 })

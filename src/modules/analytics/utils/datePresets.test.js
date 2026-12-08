@@ -62,13 +62,13 @@ describe('empty date fields (open range)', () => {
 
   it('an empty bound falls back to the dataset start / today', () => {
     const all = defaultRange('demo', '2026-12-02', null)
-    expect(effectiveRange({}, all)).toEqual({ from: '2026-06-01', to: '2026-12-03' })
+    expect(effectiveRange({}, all)).toEqual({ from: '2026-01-01', to: '2026-12-03' })
     // "to" is exclusive: 01.12 → up to 30.11
-    expect(effectiveRange({ to: '2026-12-01' }, all)).toEqual({ from: '2026-06-01', to: '2026-11-30' })
+    expect(effectiveRange({ to: '2026-12-01' }, all)).toEqual({ from: '2026-01-01', to: '2026-11-30' })
     expect(effectiveRange({ from: '2026-11-01', to: '2026-12-01' }, all)).toEqual({ from: '2026-11-01', to: '2026-11-30' })
     expect(effectiveRange({ from: '2026-11-15' }, all)).toEqual({ from: '2026-11-15', to: '2026-12-03' })
     // "to" before the data start: an empty-data range, never swapped
-    expect(effectiveRange({ to: '2026-05-02' }, all)).toEqual({ from: '2026-05-01', to: '2026-05-01' })
+    expect(effectiveRange({ to: '2025-12-02' }, all)).toEqual({ from: '2025-12-01', to: '2025-12-01' })
   })
 
   it('labels a range with its preset or custom', () => {

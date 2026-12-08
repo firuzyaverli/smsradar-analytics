@@ -1,16 +1,26 @@
 import { useId, useMemo, useState } from 'react'
-import { DonutChart, TimeChart } from '../../../charts'
-import { buildChargeStack, buildEventBars, buildStatusDonut } from '../../../charts/series'
-import { donutTable, timeTable } from '../../../charts/tables'
+import { DonutChart, MonthlyChart } from '../../../charts'
+import { buildStatusDonut } from '../../../charts/series'
+import { donutTable } from '../../../charts/tables'
 import { ChartCard } from '../../../components'
 import { useServiceQuery } from '../../../hooks/useServiceQuery'
 import { SERVICES } from '../../../registry/enums'
 import { MESSAGES, SERVICE_LABELS } from '../../../registry/labels'
 import { useAnalyticsService } from '../../../services/ServiceContext'
-import { formatDisplayDate, formatDisplayRange } from '../../../utils/dates'
+import { formatDisplayDate } from '../../../utils/dates'
+import { chargesMonthly, monthlyPeriod, subscriptionMonthly } from '../monthlyCharts'
+
+/** Card state of a monthly query: loading / error first, then the result's availability. */
+export const monthlyState = (query) => query.status ?? query.result?.availability ?? 'LOADING'
+
+/** Months and their last day of a getDashboardMonthly query (nulls while loading / without data). */
+export function monthlyOf(query) {
+  const data = query.result?.availability === 'UNAVAILABLE' ? null : (query.result?.data ?? null)
+  return { months: data?.months ?? null, to: data?.to ?? null }
+}
 
 /** Chart state from a query: keeps the previous data while reloading (stable layout). */
-function useChartQuery(load, refreshToken) {
+export function useChartQuery(load, refreshToken) {
   const { state, refresh } = useServiceQuery(load, refreshToken)
   const result = state.status === 'success' ? state.data : state.status === 'loading' ? state.previous : undefined
   const status = state.status === 'error' ? 'ERROR' : !result ? 'LOADING' : null
@@ -19,9 +29,10 @@ function useChartQuery(load, refreshToken) {
 
 /**
  * Chart 11 (spec §10): service selector (default Premium) +
- * Donut = last-day status snapshot / Bar = activation & deactivation events in the interval.
+ * Donut = last-day status snapshot / Əməliyyatlar = the last 12 months, per month that month's
+ * activations and deactivations of the service (`monthly` = the page's getDashboardMonthly query).
  */
-export function SubscriptionStatusChart({ dataset, range, refreshToken }) {
+export function SubscriptionStatusChart({ dataset, range, monthly, refreshToken }) {
   const service = useAnalyticsService()
   const selectId = useId()
   const [svc, setSvc] = useState('PREMIUM')
@@ -31,18 +42,14 @@ export function SubscriptionStatusChart({ dataset, range, refreshToken }) {
     () => () => service.getSubscriptionStatusDistribution({ dataset, date: range.to, service: svc }),
     [service, dataset, range.to, svc],
   )
-  const loadEvents = useMemo(
-    () => () => service.getSubscriptionEventSeries({ dataset, from: range.from, to: range.to, service: svc }),
-    [service, dataset, range.from, range.to, svc],
-  )
   const donutQuery = useChartQuery(loadDonut, refreshToken)
-  const eventsQuery = useChartQuery(loadEvents, refreshToken)
 
   const donut = buildStatusDonut(donutQuery.result?.data ?? null, donutQuery.result?.availability ?? 'UNAVAILABLE')
-  const bars = buildEventBars(eventsQuery.result?.data ?? [])
+  const { months, to } = monthlyOf(monthly)
+  const bars = useMemo(() => (months ? subscriptionMonthly(months, to, svc) : null), [months, to, svc])
   const isDonut = view === 'status'
-  const query = isDonut ? donutQuery : eventsQuery
-  const state = query.status ?? (isDonut ? donut.availability : bars.availability)
+  const query = isDonut ? donutQuery : monthly
+  const state = isDonut ? (query.status ?? donut.availability) : monthlyState(monthly)
 
   const actions = (
     <>
@@ -89,39 +96,34 @@ export function SubscriptionStatusChart({ dataset, range, refreshToken }) {
       period={
         isDonut
           ? `${SERVICE_LABELS[svc]} · ${formatDisplayDate(range.to)} vəziyyəti`
-          : `${SERVICE_LABELS[svc]} · ${formatDisplayRange(range.from, range.to)}`
+          : `${SERVICE_LABELS[svc]} · ${monthlyPeriod('aktiv olan və deaktiv olan abunəliklər', months ?? [])}`
       }
       state={state}
       unavailableMessage={dataset === 'imported' ? MESSAGES.metricUnavailableForDataset : MESSAGES.noDataInRange}
       actions={actions}
-      table={isDonut ? donutTable(donut) : timeTable(bars)}
+      table={isDonut ? donutTable(donut) : bars?.table}
       onRetry={query.refresh}
     >
-      {isDonut ? <DonutChart data={donut} /> : <TimeChart data={bars} type="bar" />}
+      {isDonut ? <DonutChart data={donut} /> : bars && <MonthlyChart data={bars} />}
     </ChartCard>
   )
 }
 
-/** Chart 12: stacked charge attempts by status (only statuses that occur). */
-export function ChargeStatusChart({ dataset, range, refreshToken }) {
-  const service = useAnalyticsService()
-  const load = useMemo(
-    () => () => service.getChargeStatusSeries({ dataset, from: range.from, to: range.to }),
-    [service, dataset, range.from, range.to],
-  )
-  const query = useChartQuery(load, refreshToken)
-  const data = buildChargeStack(query.result?.data ?? [])
+/** Chart 12: the last 12 months, per month that month's charge attempts (Uğurlu / Uğursuz stacked). */
+export function ChargeStatusChart({ dataset, monthly }) {
+  const { months, to } = monthlyOf(monthly)
+  const data = useMemo(() => (months ? chargesMonthly(months, to) : null), [months, to])
   return (
     <ChartCard
       id="charges"
       title="Charge əməliyyatları"
-      period={formatDisplayRange(range.from, range.to)}
-      state={query.status ?? data.availability}
+      period={monthlyPeriod('uğurlu və uğursuz charge cəhdləri', months ?? [])}
+      state={monthlyState(monthly)}
       unavailableMessage={dataset === 'imported' ? MESSAGES.metricUnavailableForDataset : MESSAGES.noDataInRange}
-      table={timeTable(data)}
-      onRetry={query.refresh}
+      table={data?.table}
+      onRetry={monthly.refresh}
     >
-      <TimeChart data={data} type="bar" stacked />
+      {data && <MonthlyChart data={data} />}
     </ChartCard>
   )
 }

@@ -167,12 +167,8 @@ describe('summaries reconcile with the daily aggregates (one linked dataset)', (
     expect(active('VEHICLES')).toBe(value('vehicles_active'))
     expect(active('LICENSES')).toBe(value('licenses_active'))
     expect(active('EXAM')).toBe(value('exam_active'))
-    const plan = (p) => all.rows.filter((r) => r.accidentHistory === p).length
-    expect(plan('AZN_3')).toBe(value('accident_history_azn3'))
-    expect(plan('AZN_6')).toBe(value('accident_history_azn6'))
-
-    const sixAzn = (await svc.getSubscriptionUsers({ ...MONTH, ...ALL, accidentHistory: 'AZN_6' })).data
-    expect(sixAzn.total).toBe(value('accident_history_azn6'))
+    // Avto hesabat is a one-time report, not a subscription: Abunəliklər never lists it.
+    expect(all.rows.every((r) => !('autoReports' in r))).toBe(true)
     const premium = (await svc.getSubscriptionUsers({ ...MONTH, ...ALL, service: 'PREMIUM' })).data
     expect(premium.rows.every((r) => r.services.PREMIUM.length > 0)).toBe(true)
   })
@@ -254,7 +250,7 @@ describe('IDs are linked across pages', () => {
     const s = ds.subscriptions[0]
     if (!s) throw new Error('fixture')
     const info = (await svc.getSubscriptionInfo({ ...MONTH, from: CONFIG.from, subscriptionId: s.subscriptionId })).data
-    expect(info?.statusBefore).toMatchObject({ date: '2026-05-31', status: null })
+    expect(info?.statusBefore).toMatchObject({ date: '2025-12-31', status: null })
     expect(info?.status.status).toBe(ds.statusOn(s.subscriptionId, '2026-11-30'))
   })
 })
@@ -311,9 +307,9 @@ describe('availability (spec §8)', () => {
   })
 
   it('DEMO range outside the interval → UNAVAILABLE; partly outside → PARTIAL with null summaries', async () => {
-    const outside = { dataset: 'demo', from: '2026-05-01', to: '2026-05-31' }
+    const outside = { dataset: 'demo', from: '2025-12-01', to: '2025-12-31' }
     expect((await svc.getUserRegistrations(outside)).availability).toBe('UNAVAILABLE')
-    const partial = { dataset: 'demo', from: '2026-05-25', to: '2026-06-05' }
+    const partial = { dataset: 'demo', from: '2025-12-25', to: '2026-01-05' }
     const list = await svc.getUserRegistrations(partial)
     expect(list.availability).toBe('PARTIAL')
     expect(list.data.total).toBeGreaterThan(0)
@@ -330,8 +326,8 @@ describe('availability (spec §8)', () => {
   })
 
   it('coverageOf', () => {
-    expect(coverageOf('2026-06-01', '2026-12-03', CONFIG)).toBe('full')
-    expect(coverageOf('2026-05-31', '2026-06-01', CONFIG)).toBe('partial')
+    expect(coverageOf('2026-01-01', '2026-12-03', CONFIG)).toBe('full')
+    expect(coverageOf('2025-12-31', '2026-01-01', CONFIG)).toBe('partial')
     expect(coverageOf('2026-12-04', '2026-12-05', CONFIG)).toBe('none')
   })
 })
@@ -368,8 +364,14 @@ describe('İstifadəçilər — general-admin fields and filters', () => {
     const both = await everyone({ services: { EXAM: 'ACTIVE', PREMIUM: 'ACTIVE' } })
     expect(both.total).toBe(metric('premium_exam_active_users'))
     expect((await everyone({ card: 'ADDED' })).total).toBe(metric('card_customers_total'))
-    expect((await everyone({ accidentHistory: 'AZN_3' })).total).toBe(metric('accident_history_azn3'))
-    expect((await everyone({ accidentHistory: 'AZN_6' })).total).toBe(metric('accident_history_azn6'))
+    // Avto hesabat: the Set value of a package row = the reports of that package sold by the day
+    for (const [p, key, sum] of [['AZN_3', 'auto_report_azn3', 'autoReportAzn3'], ['AZN_6', 'auto_report_azn6', 'autoReportAzn6']]) {
+      const buyers = await everyone({ autoReport: p })
+      expect(buyers.sums?.[sum]).toBe(metric(key))
+      expect(buyers.total).toBe(new Set(ds.autoReports.filter((r) => r.status === 'SUCCESS' && r.package === p && calendarDateOf(r.attemptedAt) <= MONTH.to).map((r) => r.userId)).size)
+    }
+    const { sums } = await everyone({})
+    expect(sums.autoReportAzn3 + sums.autoReportAzn6).toBe(metric('auto_report_total'))
     expect((await everyone({})).sums?.lotteryChances).toBe(metric('lottery_chances_total'))
     expect((await everyone({})).total).toBe(metric('users_total'))
   })
@@ -397,13 +399,15 @@ describe('İstifadəçilər — general-admin fields and filters', () => {
     const earlier = await all({ card: 'ADDED', from: '2000-01-01', to: '2026-11-15' })
     expect(earlier.total).toBeLessThanOrEqual(everyone.total)
     expect(earlier.rows.every((u) => ds.users.find((x) => x.userId === u.userId).cardFirstAt <= '2026-11-15')).toBe(true)
-    // Qəza tarixçəsi: 3 AZN and 6 AZN are disjoint; users without a package are in neither
-    const azn3 = await all({ accidentHistory: 'AZN_3' })
-    const azn6 = await all({ accidentHistory: 'AZN_6' })
-    expect(azn3.rows.every((u) => u.accidentHistory === 'AZN_3')).toBe(true)
-    expect(azn6.rows.every((u) => u.accidentHistory === 'AZN_6')).toBe(true)
+    // Avto hesabat: users who bought ≥ 1 report of the package by the day; a user may have both
+    // packages (several cars), users who never bought one are in neither
+    const azn3 = await all({ autoReport: 'AZN_3' })
+    const azn6 = await all({ autoReport: 'AZN_6' })
+    expect(azn3.rows.every((u) => u.autoReports.AZN_3 > 0)).toBe(true)
+    expect(azn6.rows.every((u) => u.autoReports.AZN_6 > 0)).toBe(true)
     expect(azn3.total).toBeGreaterThan(azn6.total)
     expect(azn6.total).toBeGreaterThan(0)
-    expect(azn3.total + azn6.total).toBeLessThan(total)
+    expect(azn3.rows.some((u) => u.autoReports.AZN_6 > 0)).toBe(true)
+    expect((await all()).rows.filter((u) => u.autoReports.AZN_3 + u.autoReports.AZN_6 > 0).length).toBeLessThan(total)
   })
 })

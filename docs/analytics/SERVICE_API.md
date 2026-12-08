@@ -52,6 +52,11 @@ ListQuery<S> = RangeQuery & {
 | `getSubscriptionStatusDistribution` | `{ dataset, date, service }` | `ServiceResult<Partial<Record<SubscriptionStatus, number>>>` |
 | `getSubscriptionEventSeries` | `RangeQuery & { service }` | `ServiceResult<{ date, counts: { activation, deactivation } \| null }[]>` |
 | `getChargeStatusSeries` | `RangeQuery` | `ServiceResult<{ date, counts: Record<ChargeStatus, number> \| null }[]>` |
+| `getDashboardMonthly` | `{ dataset, to }` | `ServiceResult<{ to, months: DashboardMonth[] } \| null>` — Ümumi panelin aylıq qrafikləri: `to`-nun ayınadək son 12 təqvim ayı (datanın ilk ayından əvvəlkilər yoxdur), hər ay = həmin ayın İÇİNDƏ baş verənlər. `to` datanın son günündən sonradırsa həmin günə kəsilir (`PARTIAL`, `data.to` = istifadə olunan gün); ilk günündən əvvəldirsə və ya `imported` → `UNAVAILABLE` |
+
+`DashboardMonth` = `{ month: 'YYYY-MM', partial, subscriptions: Record<Service, { NEW, RETURNING, DELETED, NO_BALANCE }>, cardCustomers, lotteryChances, premiumExam: { STARTED, STOPPED }, newUsers, vehicleAdditions, charges: { SUCCESS, FAILED } }`. `NEW` / `RETURNING` = ilk / yenidən aktivləşmə (`SUBSCRIPTION_ACTIVATED` / `_REACTIVATED`), `DELETED` = Aktiv → Deaktiv / Ləğv edilib, `NO_BALANCE` = Aktiv → Balans yoxdur. Eynilik: `NEW + RETURNING − DELETED − NO_BALANCE` = `<service>_active`-in ay ərzində dəyişməsi; `cardCustomers`, `lotteryChances`, `STARTED − STOPPED` = `card_customers_total`, `lottery_chances_total`, `premium_exam_active_users`-in dəyişməsi.
+
+`getSubscriptionEventSeries` və `getChargeStatusSeries` (gündəlik) UI tərəfindən artıq çağırılmır: Ümumi panelin qrafikləri aylıqdır.
 
 Gündəlik göstəricilər (`registry/metrics.js`, 31 açar). `SNAPSHOT` = günün sonundakı vəziyyət, `FLOW` = gün ərzindəki hadisələrin sayı, `UNIQUE_FLOW` = gün ərzində distinct say (günlər üzrə toplanmır).
 
@@ -70,12 +75,19 @@ Gündəlik göstəricilər (`registry/metrics.js`, 31 açar). `SNAPSHOT` = gün�
 | `licenses_inactive` | Vəsiqələr — deaktiv abunəliklər | SNAPSHOT | SUBSCRIPTION | Günün sonuna Deaktiv və ya Ləğv edilib (silinmiş) statusunda olan abunəliklər. |
 | `licenses_total` | Vəsiqələr — ümumi abunəliklər | SNAPSHOT | SUBSCRIPTION | Günün sonuna mövcud olan bütün statuslarda abunəliklər. |
 | `card_customers_total` | Kart müştəriləri | SNAPSHOT | USER | Günün sonuna qədər kart əlavə etmiş distinct istifadəçilər (sonradan silsələr də). |
-| `accident_history_azn3` | Qəza tarixçəsi — 3 AZN | SNAPSHOT | USER | Günün sonuna qeydiyyatda olan, 3 AZN-lik Qəza tarixçəsi paketi olan istifadəçilər. |
-| `accident_history_azn6` | Qəza tarixçəsi — 6 AZN | SNAPSHOT | USER | Günün sonuna qeydiyyatda olan, 6 AZN-lik Qəza tarixçəsi paketi olan istifadəçilər. |
-| `accident_history_total` | Qəza tarixçəsi — cəmi (3 + 6 AZN) | SNAPSHOT | USER | 3 AZN + 6 AZN paketli istifadəçilərin cəmi (Excel-də "Qəza tarixçəsi sayı"). |
+| `auto_report_azn3` | Avto hesabat — 3 AZN | SNAPSHOT | REPORT | Günün sonunadək satılmış (ödənişi uğurlu) 3 AZN-lik hesabatlar — kumulyativ. |
+| `auto_report_azn6` | Avto hesabat — 6 AZN | SNAPSHOT | REPORT | Günün sonunadək satılmış (ödənişi uğurlu) 6 AZN-lik hesabatlar — kumulyativ. |
+| `auto_report_total` | Avto hesabat — cəmi (3 + 6 AZN) | SNAPSHOT | REPORT | Günün sonunadək satılmış hesabatların cəmi (Excel-də "Avto hesabat sayı"). |
+| `auto_report_attempts` | Avto hesabat — ödəniş cəhdləri | FLOW | TRANSACTION | Gün ərzində hesabat üçün bütün ödəniş cəhdləri (uğurlu + uğursuz). |
+| `auto_report_successful` | Avto hesabat — uğurlu ödənişlər | FLOW | TRANSACTION | Gün ərzində pulu çıxan və hesabatı verilən cəhdlər (satılan hesabatlar). |
+| `auto_report_failed` | Avto hesabat — uğursuz ödənişlər | FLOW | TRANSACTION | Gün ərzində pulu çıxmayan cəhdlər (balans yoxdur, kart rədd edib və s.). |
+| `auto_report_successful_azn3` / `_azn6` | Avto hesabat — uğurlu ödənişlər (3 / 6 AZN) | FLOW | TRANSACTION | Uğurlu cəhdlər paket üzrə (3 AZN + 6 AZN = `auto_report_successful`). Ümumi paneldə qrafikin tooltip-i / cədvəli. |
+| `auto_report_failed_azn3` / `_azn6` | Avto hesabat — uğursuz ödənişlər (3 / 6 AZN) | FLOW | TRANSACTION | Uğursuz cəhdlər paket üzrə (3 AZN + 6 AZN = `auto_report_failed`). |
 | `lottery_chances_total` | Loto şansları | SNAPSHOT | CHANCE | Gün sonuna mövcud şanslar. |
 | `premium_exam_active_users` | Premium + İmtahan aktiv | SNAPSHOT | USER | Premium və İmtahan abunəliyi eyni anda aktiv olan distinct istifadəçilər (iki sayın cəmi deyil). |
 | `users_total` | Ümumi istifadəçilər | SNAPSHOT | USER | Günün sonuna qeydiyyatda olan bütün istifadəçilər (İstifadəçilər siyahısı ilə eyni). |
+| `users_active` | Aktiv istifadəçilər | SNAPSHOT | USER | Günün sonuna hesabı aktiv olanlar (`users_total` − `users_inactive`). |
+| `users_inactive` | Deaktiv istifadəçilər | SNAPSHOT | USER | Günün sonuna hesabı silinmiş (Silinib) istifadəçilər — silinmə tarixi lazımdır. |
 | `new_users` | Yeni istifadəçilər | FLOW | USER | İlk uğurlu qeydiyyat. |
 | `vehicle_additions` | Yeni avtomobil əlavələri | FLOW | EVENT | SMSRadar qarajına uğurlu əlavə (dövlət qeydiyyatı deyil). |
 | `unique_vehicle_users` | Avtomobil əlavə edən unikal istifadəçilər | UNIQUE_FLOW | USER | İnterval üzrə distinct User ID. |
@@ -99,7 +111,7 @@ q = ListQuery<'registeredAt' | 'userId' | 'lotteryChances'> & {
   services?: Partial<Record<'VEHICLES' | 'LICENSES' | 'EXAM' | 'PREMIUM', ServiceFilter>>,
   //   ServiceFilter = 'ACTIVE' | 'NO_BALANCE' | 'OPEN' — o xidmətdə `to` günü həmin statusda abunəliyi olanlar (OPEN: Aktiv və ya Balans yoxdur)
   accountStatus?: 'ACTIVE' | 'DELETED',
-  accidentHistory?: 'AZN_3' | 'AZN_6',
+  autoReport?: 'AZN_3' | 'AZN_6',   // `to`-ya qədər həmin paketdən ən azı bir hesabat alanlar
   card?: 'ADDED',        // `to`-ya qədər kart əlavə edənlər (sonradan silsə də)
   lottery?: 'WITH',      // `to`-ya qədər ən azı bir Loto şansı olanlar
 }
@@ -110,7 +122,8 @@ q = ListQuery<'registeredAt' | 'userId' | 'lotteryChances'> & {
 UserListRow = {
   userId, maskedPhone, platform, registeredAt,
   operator: 'AZERCELL' | 'BAKCELL' | 'NAR' | …,
-  accountStatus, accidentHistory: 'AZN_3' | 'AZN_6' | null,
+  accountStatus,
+  autoReports: { AZN_3: number, AZN_6: number },  // `to` daxil olmaqla alınan (uğurlu) Avto hesabatlar, paketə görə
   lotteryChances: number,                       // `to` daxil olmaqla uğurlu Premium ödənişlərinin sayı
   hasCard: boolean,                             // `to`-ya qədər kart əlavə edib
   services: Record<Service, SubscriptionStatus[]>   // `to` günündəki abunəlik statusları (gündəlik snapshot ilə eyni)
@@ -118,6 +131,7 @@ UserListRow = {
 
 sums = {
   lotteryChances: number,     // bütün filtrlənmiş istifadəçilərin şansları
+  autoReportAzn3, autoReportAzn6: number,   // filtrlənmiş istifadəçilərin aldığı hesabatlar; başqa filtr olmadıqda = auto_report_azn3 / _azn6
   VEHICLES, LICENSES, EXAM, PREMIUM: number
   //   hər xidmət üçün filtrin saydığı abunəliklər (filtr yoxdursa, hamısı)
   //   başqa filtr olmadıqda = həmin günün `<xidmət>_active` / `<xidmət>_total` göstəricisi
@@ -130,7 +144,7 @@ Set → Log dəyərləri bu `sums` və `total` sahələrindən götürülür ([C
 
 | Metod | Sorğu (ListQuery + filtrlər) | Sıra |
 |---|---|---|
-| `getSubscriptionUsers` | `service?`, `accidentHistory?`, `userId?`, `statuses?: SubscriptionStatus[]` (yalnız bu statuslar; heç biri olmayan istifadəçi düşür). Sort: `userId` | `{ userId, maskedPhone, phone, date, services: Record<Service, SubscriptionStatus[]>, accidentHistory }` (`phone` tam nömrədir; telefon filtri tam nömrəyə görə işləyir). `to` günü üzrə |
+| `getSubscriptionUsers` | `service?`, `userId?`, `statuses?: SubscriptionStatus[]` (yalnız bu statuslar; heç biri olmayan istifadəçi düşür). Sort: `userId` | `{ userId, maskedPhone, phone, date, services: Record<Service, SubscriptionStatus[]> }` (`phone` tam nömrədir; telefon filtri tam nömrəyə görə işləyir). `to` günü üzrə |
 | `getVehicleSubscriptions` | `userId?`, `phone?`, `plate?`, `statuses?: SubscriptionStatus[]` (axtarış: User ID / telefon / maşın nömrəsi). Sort: `userId` | `{ subscriptionId, userId, phone, plate, status, date }`: hər VEHICLES abunəliyi bir sətir, `phone` **tam nömrədir** (maskasız). `to` günü üzrə |
 | `getSubscriptionStatuses` ¹ | `service?`, `status?`, `subscriptionId?`, `userId?` | `SubscriptionStatusSnapshot & { object, maskedPhone }` |
 | `getSubscriptionEvents` ¹ | `service?`, `status?`, `eventType?`, `eventGroup?`, `subscriptionId?`, `userId?` | `SubscriptionEvent` |
@@ -152,7 +166,7 @@ IMPORTED dataset üçün detal metodları `availability: 'UNAVAILABLE'` qaytarı
 
 ### Abunəlik analitikası (lifecycle)
 
-Bütün panellərlə eyni baza: `demo` (istifadəçilər, abunəlik status dəyişiklikləri, ödənişlər; vəziyyət tarixi 30.06.2024 – bu gün; Premium, İmtahan, Avtomobillər, Vəsiqələr). Premium / İmtahan istifadəçi üzrə sayılır, Avtomobillər / Vəsiqələr abunəlik üzrə (hər maşın / vəsiqə bir sətir; "Ümumi" = əlavə olunan abunəliklər, "qeydiyyat" = abunəliyin `createdAt`-i). `imported` (Excel) abunəlik tarixçəsi olmadığı üçün `UNAVAILABLE` qaytarır — demo fallback yoxdur. Mənbə müqaviləsi: [SUBSCRIPTION_ANALYTICS.md §6](SUBSCRIPTION_ANALYTICS.md#6-backend-inteqrasiyası).
+Bütün panellərlə eyni baza: `demo` (istifadəçilər, abunəlik status dəyişiklikləri, ödənişlər; vəziyyət tarixi 31.01.2024 – bu gün; Premium, İmtahan, Avtomobillər, Vəsiqələr). Premium / İmtahan istifadəçi üzrə sayılır, Avtomobillər / Vəsiqələr abunəlik üzrə (hər maşın / vəsiqə bir sətir; "Ümumi" = əlavə olunan abunəliklər, "qeydiyyat" = abunəliyin `createdAt`-i). `imported` (Excel) abunəlik tarixçəsi olmadığı üçün `UNAVAILABLE` qaytarır — demo fallback yoxdur. Mənbə müqaviləsi: [SUBSCRIPTION_ANALYTICS.md §6](SUBSCRIPTION_ANALYTICS.md#6-backend-inteqrasiyası).
 
 ```ts
 LifecycleQuery = {
@@ -202,6 +216,29 @@ UserSubscriptionLifecycle = {
 
 Hesablama qaydaları, backend-in verməli olduğu xam məlumat (abunəlik intervalları, ödəniş cəhdləri) və statusların intervala çevrilməsi: [SUBSCRIPTION_ANALYTICS.md](SUBSCRIPTION_ANALYTICS.md) (§1–4 qaydalar, §6 backend inteqrasiyası).
 
+### Abunəlik analitikası → Avto hesabat
+
+Avto hesabat **abunəlik deyil**: istifadəçi maşının tarixçəsini yoxlamaq üçün bir dəfə 3 AZN və ya 6 AZN ödəyir. Lifecycle metodları onu qəbul etmir (`service: 'AUTO_REPORT'` → `UNAVAILABLE`); öz metodları var. Hamısı eyni bazadandır (`demo`: istifadəçilər + hesabat ödəniş cəhdləri), vəziyyət tarixinin sonunadək. Qaydalar: [SUBSCRIPTION_ANALYTICS.md §8](SUBSCRIPTION_ANALYTICS.md#8-avto-hesabat).
+
+```ts
+AutoReportQuery = { dataset: 'demo', asOf: CalendarDate }   // başqa dataset / tarix → UNAVAILABLE
+```
+
+| Metod | Əlavə sorğu | Cavab (`data`) |
+|---|---|---|
+| `getAutoReportSummary` | — | `{ cards: { total, success, failed, successAzn3, successAzn6, buyers, repeatBuyers, failedOnly } }` — total = success + failed, success = successAzn3 + successAzn6 (= `auto_report_azn3` / `_azn6` / `_total` həmin gün); buyers + failedOnly = cəhd edən istifadəçilər |
+| `getAutoReportMonthly` | — | `{ months: { month: 'YYYY-MM', counts: Record<AutoReportCategory, number>, partial }[] }` — son 12 təqvim ayı, ayın İÇİNDƏ edilən cəhdlər |
+| `getAutoReportDaily` | `month?: 'YYYY-MM'` (aylıq qrafikin aylarından biri; default — vəziyyət tarixinin ayı) | `{ month, months, days: { date, counts }[] }` — ayın günləri vəziyyət tarixinədək; hər gün = `auto_report_attempts` / `_successful` / `_failed` |
+| `getAutoReportRows` | `cardId` **və ya** `chartId: 'monthly' \| 'daily'` + `categoryId` (`SUCCESS_AZN_3` …, `SUCCESS`, `FAILED`, `ALL`) + `mode` (ay / gün); `search?` (User ID / telefon / maşın nömrəsi / tranzaksiya), `sort?`, `limit?` (≤ 100 001), `offset?` | `{ kind: 'ATTEMPT' \| 'USER', rows, total }` — `total` klik edilən rəqəmə bərabərdir. İstifadəçi kartları (`buyers`, `repeatBuyers`, `failedOnly`) istifadəçi sətirləri qaytarır |
+
+```ts
+AutoReportCategory = 'SUCCESS_AZN_3' | 'SUCCESS_AZN_6' | 'FAILED_AZN_3' | 'FAILED_AZN_6'
+AutoReportAttemptRow = { rowId, transactionId, userId, phone, maskedPhone, package: 'AZN_3' | 'AZN_6', amount, plate,
+                         status: 'SUCCESS' | 'FAILED', errorCode?, errorMessage?, attemptedAt }
+AutoReportUserRow = { rowId, userId, phone, registeredAt, attempts, sold, soldAzn3, soldAzn6, failed,
+                      firstSoldAt, lastSoldAt, lastAttemptAt }
+```
+
 ### Log (Set)
 
 | Metod | Təsvir |
@@ -214,7 +251,7 @@ Hesablama qaydaları, backend-in verməli olduğu xam məlumat (abunəlik interv
 LogCell = {
   datasetId, date: CalendarDate,
   category: 'VEHICLES' | 'PREMIUM_USERS' | 'EXAM' | 'DRIVING_LICENSES' | 'CARD_CUSTOMERS'
-          | 'ACCIDENT_HISTORY_AZN3' | 'ACCIDENT_HISTORY_AZN6' | 'CHANCE' | 'PREMIUM_EXAM_ACTIVE',
+          | 'AUTO_REPORT_AZN3' | 'AUTO_REPORT_AZN6' | 'CHANCE' | 'PREMIUM_EXAM_ACTIVE',
   column: 'ACTIVE' | 'ALL',
   value: number,
   filters: string,     // dəyəri yaradan filtrlərin mətni (xananın tooltip-i)
@@ -237,7 +274,7 @@ Bu metodlar mock adapterdə var, amma hazırkı səhifələr onları çağırmı
 - `getUserSummary`, `getUserInfo`, `getSubscriptionInfo`
 - `importDailyMetrics`, `previewImportConflicts`
 
-Backend-in mütləq verməli olduğu metodlar: gündəlik göstəricilər və qrafiklər (`getDailyMetrics`, `getDatasetBounds`, `getSubscriptionStatusDistribution`, `getSubscriptionEventSeries`, `getChargeStatusSeries`), `getUserRegistrations`, `getSubscriptionUsers`, `getVehicleSubscriptions`, `getVehicleAdditions`, `getChargeAttempts`, xülasələr (`getVehicleSummary`, `getSubscriptionSummary`, `getChargeSummary`), Log metodları və Abunəlik analitikası metodları (və ya Variant B-də onların xam datası).
+Backend-in mütləq verməli olduğu metodlar: gündəlik göstəricilər və qrafiklər (`getDailyMetrics`, `getDatasetBounds`, `getSubscriptionStatusDistribution`, `getDashboardMonthly`), `getUserRegistrations`, `getSubscriptionUsers`, `getVehicleSubscriptions`, `getVehicleAdditions`, `getChargeAttempts`, xülasələr (`getVehicleSummary`, `getSubscriptionSummary`, `getChargeSummary`), Log metodları, Abunəlik analitikası metodları (və ya Variant B-də onların xam datası) və Avto hesabat metodları (və ya `AutoReportPayment` xam datası).
 
 ## Data modelləri
 
@@ -256,9 +293,13 @@ SubscriptionEvent = {
 // SUBSCRIPTION_EXPIRED (müddət bitib) → status NO_BALANCE (Balans yoxdur), real sistemdəki kimi.
 VehicleAdded = { eventId, vehicleId, userId, maskedPhone, plate, subscriptionId, platform, status, addedAt, additionType }
 ChargeAttempt = { transactionId, subscriptionId, userId, maskedPhone, service, status, method, chargedAt, errorCode?, errorMessage? }
+// Avto hesabat: abunəlik deyil — hər hesabat ödəniş cəhdi bir sətir (uğursuz cəhd təkrarlansa, yeni sətir).
+AutoReportPayment = { transactionId, userId, maskedPhone, package: 'AZN_3' | 'AZN_6', amount: 3 | 6, plate,
+                      status: 'SUCCESS' | 'FAILED', errorCode?, errorMessage?, attemptedAt }
 ```
 
 Enum dəyərləri və AZ adları: `registry/enums.js`, `registry/labels.js`.
 
 - `Service` = `VEHICLES | PREMIUM | EXAM | LICENSES`.
-- `SubscriptionStatus` = `ACTIVE | INACTIVE | NO_BALANCE | PENDING | CANCELLED | UNKNOWN`.
+- `SubscriptionStatus` = `ACTIVE | INACTIVE | NO_BALANCE | PENDING | CANCELLED` (SMSRadar-da "Naməlum" status yoxdur).
+- `ChargeStatus` = `SUCCESS | FAILED` (pul çıxıb → Aktiv, çıxmayıb → Balans yoxdur; Gözləmədə / Naməlum yoxdur).

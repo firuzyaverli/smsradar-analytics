@@ -13,6 +13,7 @@ import {
   TENURE_MODE_LABELS,
 } from '../../registry/lifecycleMetrics'
 import { SERVICE_LABELS } from '../../registry/labels'
+import { monthLabel, monthlyChart, monthShortLabel } from '../../charts/monthly'
 import { formatDisplayDate, formatDisplayDateTime } from '../../utils/dates'
 import { formatNumber, formatSigned } from '../../utils/format'
 
@@ -21,14 +22,20 @@ import { formatNumber, formatSigned } from '../../utils/format'
  * Kept out of the components so they can be unit-tested.
  */
 
-/** Service tabs: Premium / İmtahan count users, Avtomobil / Vəsiqələr count subscriptions. */
-export const LIFECYCLE_PAGE_SERVICES = ['PREMIUM', 'EXAM', 'VEHICLES', 'LICENSES']
+/**
+ * Tabs: Premium / İmtahan count users, Avtomobil / Vəsiqələr count subscriptions; Avto hesabat
+ * (one-time reports, not a subscription) counts payment attempts — its own tab content.
+ */
+export const LIFECYCLE_PAGE_SERVICES = ['PREMIUM', 'EXAM', 'VEHICLES', 'LICENSES', 'AUTO_REPORT']
 const DEFAULT_LIFECYCLE_SERVICE = 'PREMIUM'
 /** As-of range = the base's history: its first registration … its last day. */
 export const LIFECYCLE_AS_OF_MIN = demoHistoryFrom(DEMO_CONFIG)
 export const LIFECYCLE_AS_OF_MAX = DEMO_CONFIG.referenceDate
 
 const DAY_MS = 86_400_000
+
+// Month helpers live in charts/monthly.js (shared with the Ümumi panel); re-exported for this page.
+export { monthLabel, monthlyChart, monthShortLabel }
 
 /** A bucket is shown unless it is an empty "Naməlum". */
 export const isShown = (b) => b.id !== 'UNKNOWN' || b.count > 0
@@ -80,60 +87,8 @@ export function modeLabelOf(chartId, mode) {
   return null
 }
 
-const MONTH_NAMES = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'İyun', 'İyul', 'Avqust', 'Sentyabr', 'Oktyabr', 'Noyabr', 'Dekabr']
-const MONTH_SHORT = ['Yan', 'Fev', 'Mar', 'Apr', 'May', 'İyn', 'İyl', 'Avq', 'Sen', 'Okt', 'Noy', 'Dek']
-
-/** '2026-03' → 'Mart 2026' (also the tooltip / table heading of a month — no dates). */
-export const monthLabel = (month) => `${MONTH_NAMES[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`
-/** '2026-03' → "Mar '26" (axis). */
-export const monthShortLabel = (month) => `${MONTH_SHORT[Number(month.slice(5, 7)) - 1]} '${month.slice(2, 4)}`
-
 /** Active users at a month's end (main chart: tooltip, table, chip). */
 const ACTIVE_END = { id: 'ACTIVE_END', name: 'Ay sonu aktiv', color: '#475569' }
-
-const count = (name, value, extra) => ({ name, value: formatNumber(value), ...extra })
-
-/**
- * Data of a month-by-month chart:
- * - months / categories (axis labels) / titles (month names: tooltip, table, month picker)
- * - groups: [{ id, label, series }] — one column per group in a month, its series stacked
- * - series (flat, drawn), chips (listable per month = series + extras), tooltip(i), table
- * - drillOf(id, i) = the drill-down of chip `id` in month i
- * `notes` (optional) = a muted line under a month's tooltip title (e.g. the month is not over).
- * `footer(i)` (optional) = extra tooltip rows after the groups; a row's `columns` ([name, value][])
- * are its table columns (default: one column, name / value).
- */
-function monthlyChart({ months, groups, extras = [], footer, notes, drillOf }) {
-  const series = groups.flatMap((g) => g.series.map((s) => ({ ...s, group: g.id })))
-  const sum = (g, i) => g.series.reduce((n, s) => n + s.data[i], 0)
-  const single = (g) => g.series.length === 1 && g.series[0].name === g.label
-  /** A group = its total, then its parts indented; a one-part group named like its part = one row. */
-  const groupRows = (i) =>
-    groups.flatMap((g) =>
-      single(g)
-        ? [count(g.label, g.series[0].data[i], { color: g.series[0].color, strong: true })]
-        : [count(g.label, sum(g, i), { strong: true }), ...g.series.map((s) => count(s.name, s.data[i], { color: s.color, indent: true }))],
-    )
-  const footerOf = (i) => (footer ? footer(i) : [])
-  const footerCols = (i) => footerOf(i).flatMap((r) => r.columns ?? [[r.name, r.value]])
-  const cols = groups.flatMap((g) => (single(g) ? [[g.label, (i) => g.series[0].data[i]]] : [[g.label, (i) => sum(g, i)], ...g.series.map((s) => [`${g.label}: ${s.name}`, (i) => s.data[i]])]))
-  return {
-    months,
-    categories: months.map(monthShortLabel),
-    titles: months.map(monthLabel),
-    notes,
-    stacked: true,
-    groups,
-    series,
-    chips: [...series, ...extras],
-    drillOf,
-    tooltip: (i) => [...groupRows(i), ...footerOf(i).map((r, n) => ({ name: r.name, value: r.value, color: r.color, strong: true, divider: n === 0 }))],
-    table: {
-      columns: ['Ay', ...cols.map((c) => c[0]), ...footerCols(0).map((c) => c[0])],
-      rows: months.map((m, i) => [monthLabel(m), ...cols.map((c) => formatNumber(c[1](i))), ...footerCols(i).map((c) => c[1])]),
-    },
-  }
-}
 
 /** Ramp of a chart's ordered buckets: deactivation → red-orange, (re)activation → blue. */
 const FLOW_RAMP = { frequencyFlow: 'orange' }
