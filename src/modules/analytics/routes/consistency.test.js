@@ -6,11 +6,11 @@ import { createTestService, renderApp } from '@/test/renderApp'
  * Phase 5 cross-page consistency (spec §14 QA): the same range shows the same numbers on
  * Dashboard cards, Ümumi statistika (list and Set value) and the detail pages.
  */
-const MONTH = 'from=2026-11-01&to=2026-12-01' // "to" is exclusive → 01–30.11
+const MONTH = 'from=2026-11-01&to=2026-11-30' // "to" = the last included day
 const num = (text) => Number((text ?? '').replace(/\D/g, ''))
 
 async function dashboardValues() {
-  await waitFor(() => expect(document.querySelectorAll('[data-card]')).toHaveLength(13))
+  await waitFor(() => expect(document.querySelectorAll('[data-card]')).toHaveLength(12)) // Premium + İmtahan card hidden
   // single-value cards: the big number; multi-value cards: the value by its label
   const card = (id, label) =>
     num(document.querySelector(`[data-card="${id}"] ${label ? `[data-value="${label}"]` : '.text-card-value'}`)?.textContent)
@@ -52,16 +52,16 @@ describe('cross-page consistency (DEMO, 01.11–30.11.2026)', () => {
     cleanup()
 
     // Ümumi statistika, Premium: Aktiv on 30.11 → Set writes the day's active Premium subscriptions
-    renderApp({ path: `/analytics/users?regTo=2026-12-01&premium=ACTIVE`, service })
+    renderApp({ path: `/analytics/users?regTo=2026-11-30&premium=ACTIVE`, service })
     expect(await setValue()).toBe(dash.premiumActive)
     cleanup()
 
-    renderApp({ path: `/analytics/users?regFrom=2026-11-01&regTo=2026-12-01`, service })
+    renderApp({ path: `/analytics/users?regFrom=2026-11-01&regTo=2026-11-30`, service })
     expect(await listTotal()).toBe(dash.newUsers)
     cleanup()
 
     // Ümumi istifadəçilər = everyone registered by the last day
-    renderApp({ path: `/analytics/users?regTo=2026-12-01`, service })
+    renderApp({ path: `/analytics/users?regTo=2026-11-30`, service })
     expect(dash.usersTotal).toBeGreaterThan(dash.newUsers)
     expect(await listTotal()).toBe(dash.usersTotal)
     cleanup()
@@ -79,10 +79,22 @@ describe('cross-page consistency (DEMO, 01.11–30.11.2026)', () => {
     const all = (await service.getSubscriptionSummary({ dataset: 'demo', from: '2026-11-01', to: '2026-11-30' })).data
     expect(all.activated).toBe(dash.activated)
     expect(all.deactivated).toBe(dash.deactivated)
+    // Aktivləşən / Deaktiv olan cards → Abunəlik hadisələri: the list count = the card
+    renderApp({ path: `/analytics/events?${MONTH}&eventGroup=activation`, service })
+    expect(await listTotal()).toBe(dash.activated)
+    cleanup()
+    renderApp({ path: `/analytics/events?${MONTH}&eventGroup=deactivation`, service })
+    expect(await listTotal()).toBe(dash.deactivated)
+    cleanup()
+
     const subs = (await service.getSubscriptionSummary({ dataset: 'demo', from: '2026-11-01', to: '2026-11-30', service: 'VEHICLES' })).data
     renderApp({ path: `/analytics/subscriptions?${MONTH}`, service })
-    for (const key of ['total', 'active', 'noBalance', 'deleted', 'created', 'deletions']) {
+    for (const key of ['total', 'active', 'noBalance', 'created', 'deletions']) {
       expect(await summaryValue(key)).toBe(subs[key])
     }
+    // Avtomobillər (user, 12.12.2026): Silinən card = every deleted vehicle; Ümumi = Aktiv + Balans yoxdur
+    expect(await summaryValue('deleted')).toBe(subs.deleted)
+    expect(subs.deleted).toBeGreaterThan(0)
+    expect(subs.total).toBe(subs.active + subs.noBalance)
   }, 30_000)
 })

@@ -1,7 +1,9 @@
 import { ShieldX } from 'lucide-react'
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { MESSAGES } from '../../registry/labels'
 
 export function AccessDenied({ unconfigured = false }) {
+  useDocumentTitle('Giriş qadağandır')
   return (
     <div
       role="alert"

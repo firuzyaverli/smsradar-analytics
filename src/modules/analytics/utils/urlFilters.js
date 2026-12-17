@@ -1,16 +1,19 @@
 import {
-  AUTO_REPORT_PACKAGES,
+  AUTO_REPORT_FILTERS,
   CARD_FILTERS,
   CHARGE_METHODS,
   CHARGE_STATUSES,
   DATASET_IDS,
+  EVENT_INITIATORS,
   isOneOf,
   LOTTERY_FILTERS,
   PLATFORMS,
   SERVICE_FILTERS,
   SERVICES,
-  SUBSCRIPTION_STATUSES,
+  SUBSCRIPTION_EVENT_TYPES,
   USER_ACCOUNT_STATUSES,
+  VEHICLE_SERVICE_FILTERS,
+  VEHICLE_STATUSES,
 } from '../registry/enums'
 import { DEMO_CONFIG } from '../mock/config'
 import { demoHistoryFrom } from '../mock/generator'
@@ -23,7 +26,7 @@ import { isValidCalendarDate, isWithin } from './dates'
  * read from or written to the URL.
  */
 
-export const PAGE_IDS = ['dashboard', 'users', 'vehicles', 'subscriptions', 'charges', 'lifecycle']
+export const PAGE_IDS = ['dashboard', 'users', 'vehicles', 'subscriptions', 'events', 'charges', 'lifecycle', 'chargeAnalytics']
 
 /** The default dataset is left out of the URL. */
 const DEFAULT_DATASETS = new Set(['demo'])
@@ -54,11 +57,11 @@ export const PAGE_PARAMS = {
     view: enumOf(['list', 'log']),
     regFrom: isValidCalendarDate,
     regTo: isValidCalendarDate,
-    vehicles: enumOf(SERVICE_FILTERS),
+    vehicles: enumOf(VEHICLE_SERVICE_FILTERS),
     licenses: enumOf(SERVICE_FILTERS),
     exam: enumOf(SERVICE_FILTERS),
     premium: enumOf(SERVICE_FILTERS),
-    report: enumOf(AUTO_REPORT_PACKAGES),
+    report: enumOf(AUTO_REPORT_FILTERS),
     lottery: enumOf(LOTTERY_FILTERS),
     card: enumOf(CARD_FILTERS),
     status: enumOf(USER_ACCOUNT_STATUSES),
@@ -66,7 +69,8 @@ export const PAGE_PARAMS = {
     ...PAGED,
   },
   vehicles: {
-    status: enumOf(SUBSCRIPTION_STATUSES),
+    // the vehicle's status on the range's last day (Aktiv / Balans yoxdur / Silinən)
+    status: enumOf(VEHICLE_STATUSES),
     platform: enumOf(PLATFORMS),
     vehicleId: idValidator,
     userId: idValidator,
@@ -74,10 +78,9 @@ export const PAGE_PARAMS = {
     ...PAGED,
   },
   subscriptions: {
-    // one table: a row per user with all of their subscriptions
     service: enumOf(SERVICES),
-    // the tables list only existing, billable subscriptions: Aktiv and Balans yoxdur
-    status: enumOf(['ACTIVE', 'NO_BALANCE']),
+    // Aktiv / Balans yoxdur / deleted (Deaktiv or Silinən; Avtomobillər has none — the page ignores it there)
+    status: enumOf(['ACTIVE', 'NO_BALANCE', 'DELETED']),
     sortBy: enumOf(['userId']),
     ...PAGED,
   },
@@ -87,6 +90,21 @@ export const PAGE_PARAMS = {
     asOf: (v) => isValidCalendarDate(v) && isWithin(v, demoHistoryFrom(DEMO_CONFIG), DEMO_CONFIG.referenceDate),
     tenureMode: enumOf(['firstActivation', 'currentContinuous', 'totalActive']),
     completedDurationMode: enumOf(['lastCompletedPeriod', 'firstPeriod', 'totalActive']),
+  },
+  events: {
+    // Ümumi panel Aktivləşən / Deaktiv olan → their own event list (count = the card)
+    eventGroup: enumOf(['activation', 'deactivation', 'creation']),
+    service: enumOf(SERVICES),
+    eventType: enumOf(SUBSCRIPTION_EVENT_TYPES),
+    initiatedBy: enumOf(EVENT_INITIATORS),
+    subscriptionId: idValidator,
+    userId: idValidator,
+    sortBy: enumOf(['occurredAt', 'subscriptionId', 'userId', 'service', 'status']),
+    ...PAGED,
+  },
+  // Charge analitikası: no service = Hamısı
+  chargeAnalytics: {
+    service: enumOf(SERVICES),
   },
   charges: {
     service: enumOf(SERVICES),
@@ -115,6 +133,7 @@ const ORDER = [
   'method',
   'eventType',
   'eventGroup',
+  'initiatedBy',
   'vehicles',
   'licenses',
   'exam',
@@ -145,10 +164,10 @@ export function parseFilters(page, params) {
 
   const from = params.get('from')
   const to = params.get('to')
-  // Either bound may be empty (open range). "to" is exclusive, so both present need from < to, else both are dropped.
+  // Either bound may be empty (open range). "to" is the last included day: both present need from ≤ to, else both are dropped.
   const fromOk = from !== null && isValidCalendarDate(from)
   const toOk = to !== null && isValidCalendarDate(to)
-  if (fromOk && toOk && from >= to) {
+  if (fromOk && toOk && from > to) {
     dropped.push('from', 'to')
   } else {
     if (fromOk) filters.from = from
@@ -205,4 +224,4 @@ export function pageIdFromPath(pathname) {
   return m && isOneOf(PAGE_IDS, m[1]) ? m[1] : null
 }
 
-export const DETAIL_PAGES = ['users', 'vehicles', 'subscriptions', 'charges']
+export const DETAIL_PAGES = ['users', 'vehicles', 'subscriptions', 'events', 'charges']

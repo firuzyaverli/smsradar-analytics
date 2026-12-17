@@ -65,14 +65,21 @@ describe('summaries reconcile with the daily aggregates (one linked dataset)', (
     expect(rows.rows.every((r) => r.date === MONTH.to && r.service === 'PREMIUM')).toBe(true)
   })
 
-  it('subscriptions: total / noBalance / deleted come from the last-day snapshot; deleted = Deaktiv + Ləğv edilib', async () => {
+  it('subscriptions: total / active / noBalance / deleted = the Ümumi panel cards on the last day; total = their sum', async () => {
     const s = (await svc.getSubscriptionSummary(MONTH)).data
-    const snaps = ds.snapshotsOn(MONTH.to)
-    const count = (...statuses) => snaps.filter((x) => statuses.includes(x.status)).length
-    expect(s.total).toBe(snaps.length)
-    expect(s.noBalance).toBe(count('NO_BALANCE'))
-    expect(s.deleted).toBe(count('INACTIVE', 'CANCELLED'))
-    expect(s.total).toBe((s.active ?? 0) + (s.noBalance ?? 0) + (s.deleted ?? 0) + count('PENDING', 'UNKNOWN'))
+    // = the Ümumi panel's cards on the last day, summed over the four services (their own units)
+    const value = (k) => daily.find((m) => m.date === MONTH.to && m.metricKey === k)?.value ?? 0
+    const sum = (k) => ['vehicles', 'premium', 'exam', 'licenses'].reduce((n, p) => n + value(`${p}_${k}`), 0)
+    expect(s.total).toBe(sum('total'))
+    expect(s.active).toBe(sum('active'))
+    expect(s.noBalance).toBe(sum('no_balance')) // Gözləmədə = Balans yoxdur
+    expect(s.deleted).toBe(sum('inactive'))
+    // Avtomobillər Silinən is outside Ümumi (user, 12.12.2026)
+    expect(s.total).toBe((s.active ?? 0) + (s.noBalance ?? 0) + (s.deleted ?? 0) - value('vehicles_inactive'))
+    const cars = (await svc.getSubscriptionSummary({ ...MONTH, service: 'VEHICLES' })).data
+    expect(cars.deleted).toBe(value('vehicles_inactive'))
+    expect(cars.deleted).toBeGreaterThan(0)
+    expect(cars.total).toBe((cars.active ?? 0) + (cars.noBalance ?? 0))
   })
 
   it('Avtomobillər table: a row per vehicle subscription (= the Ümumi card), full phone, plate, status', async () => {
@@ -98,7 +105,8 @@ describe('summaries reconcile with the daily aggregates (one linked dataset)', (
     const card = (await svc.getSubscriptionSummary({ ...MONTH, service: 'PREMIUM' })).data
     const list = (await svc.getSubscriptionUsers({ ...MONTH, ...ALL, service: 'PREMIUM', statuses: ['ACTIVE', 'NO_BALANCE'] })).data
     const statuses = list.rows.flatMap((r) => r.services.PREMIUM)
-    expect(statuses.every((s) => s === 'ACTIVE' || s === 'NO_BALANCE')).toBe(true)
+    expect(statuses.every((s) => ['ACTIVE', 'NO_BALANCE', 'PENDING'].includes(s))).toBe(true) // Gözləmədə = Balans yoxdur
+    expect(list.total).toBe(statuses.length) // Premium: one row = one user = one status
     expect(statuses).toHaveLength(card.active + card.noBalance)
   })
 
@@ -106,12 +114,32 @@ describe('summaries reconcile with the daily aggregates (one linked dataset)', (
     const all = (await svc.getSubscriptionSummary(MONTH)).data
     const tabs = await Promise.all(['VEHICLES', 'PREMIUM', 'EXAM', 'LICENSES'].map(async (service) => (await svc.getSubscriptionSummary({ ...MONTH, service })).data))
     for (const key of ['total', 'active', 'noBalance', 'deleted', 'created', 'deletions']) {
-      expect(tabs.every((t) => t[key] > 0)).toBe(true)
+      expect(tabs.every((t, i) => t[key] > 0 || (key === 'deleted' && i === 0))).toBe(true) // Avtomobillər: deleted = 0
       expect(tabs.reduce((n, t) => n + t[key], 0)).toBe(all[key])
     }
   })
 
-  it.each(['PREMIUM', 'VEHICLES', 'EXAM', 'LICENSES'])(
+  it('Premium / İmtahan: Silinib = users whose subscriptions are all deleted; Avtomobillər: Silinən = every deleted vehicle', async () => {
+    for (const service of ['PREMIUM', 'EXAM']) {
+      const card = (await svc.getSubscriptionSummary({ ...MONTH, service })).data
+      const open = new Map()
+      for (const x of ds.snapshotsOn(MONTH.to)) if (x.service === service) open.set(x.userId, (open.get(x.userId) ?? false) || !['INACTIVE', 'CANCELLED'].includes(x.status))
+      expect(card.total, service).toBe(open.size)
+      expect(card.deleted, service).toBe([...open.values()].filter((o) => !o).length)
+      // Yeni abunə / Silinən (user, 10.12.2026): people, one person once however many times
+      const inMonth = (e) => e.service === service && calendarDateOf(e.occurredAt) >= MONTH.from && calendarDateOf(e.occurredAt) <= MONTH.to
+      const events = ds.subscriptionEvents.filter(inMonth)
+      expect(card.created, service).toBe(new Set(events.filter((e) => e.eventType === 'SUBSCRIPTION_CREATED').map((e) => e.userId)).size)
+      const deleted = (st) => st === 'INACTIVE' || st === 'CANCELLED'
+      expect(card.deletions, service).toBe(new Set(events.filter((e) => deleted(e.status) && !deleted(e.previousStatus)).map((e) => e.userId)).size)
+    }
+    // user, 12.12.2026: a deactivated vehicle is deleted; Silinən counts them (outside Ümumi)
+    const cars = ds.snapshotsOn(MONTH.to).filter((x) => x.service === 'VEHICLES' && ['INACTIVE', 'CANCELLED'].includes(x.status)).length
+    expect((await svc.getSubscriptionSummary({ ...MONTH, service: 'VEHICLES' })).data.deleted).toBe(cars)
+  })
+
+  // Vəsiqələr counts subscriptions: its deleted card follows the deletion events.
+  it.each(['LICENSES'])(
     '%s summary cards agree: deleted at the start + deletions − restorations = deleted on the last day',
     async (service) => {
       const start = (await svc.getSubscriptionSummary({ dataset: 'demo', from: '2026-06-01', to: '2026-06-01', service })).data
@@ -123,7 +151,11 @@ describe('summaries reconcile with the daily aggregates (one linked dataset)', (
           !['INACTIVE', 'CANCELLED'].includes(e.status) &&
           isWithin(calendarDateOf(e.occurredAt), '2026-06-02', '2026-11-30'),
       ).length
-      expect((start.deleted ?? 0) + (rest.deletions ?? 0) - restored).toBe(rest.deleted)
+      // Silinən counts each unit once (user, 10.12.2026): a unit deleted, restored and deleted again
+      // in the range is one deletion, so the growth of Silinib is at most Silinən, and Silinib
+      // + Silinən − restorations is at least the end (each restoration may be followed by a deletion).
+      expect(rest.deleted - (start.deleted ?? 0)).toBeLessThanOrEqual(rest.deletions)
+      expect((start.deleted ?? 0) + rest.deletions - restored).toBeLessThanOrEqual(rest.deleted)
     },
   )
 
@@ -256,6 +288,18 @@ describe('IDs are linked across pages', () => {
 })
 
 describe('filters, search, sort, pagination', () => {
+  it('Avtomobillər list: status = on the range\'s last day (Aktiv / Balans yoxdur / Silinən), not the status it was added with', async () => {
+    const all = (await svc.getVehicleAdditions({ ...MONTH, ...ALL })).data
+    const by = {}
+    for (const status of ['ACTIVE', 'NO_BALANCE', 'DELETED']) {
+      by[status] = (await svc.getVehicleAdditions({ ...MONTH, ...ALL, status })).data.total
+      expect(by[status], status).toBeGreaterThan(0)
+    }
+    expect(by.ACTIVE + by.NO_BALANCE + by.DELETED).toBe(all.total)
+    const code = { ACTIVE: 'ACTIVE', NO_BALANCE: 'NO_BALANCE', PENDING: 'NO_BALANCE', INACTIVE: 'DELETED', CANCELLED: 'DELETED' }
+    for (const r of all.rows) expect(r.status, r.subscriptionId).toBe(code[ds.statusOn(r.subscriptionId, MONTH.to)])
+  })
+
   it('structured filters, phone, DQN and search combine with AND', async () => {
     const v = ds.vehicleAdditions.find((a) => a.addedAt >= '2026-11-05')
     if (!v) throw new Error('fixture')
@@ -270,7 +314,7 @@ describe('filters, search, sort, pagination', () => {
     expect(none.availability).toBe('EMPTY')
   })
 
-  it('a full phone number never matches (hidden digits are not guessed)', async () => {
+  it('an unknown full phone number finds nothing', async () => {
     const res = await svc.getUserRegistrations({ ...MONTH, ...ALL, phone: '0501234567' })
     expect(res.data.total).toBe(0)
   })
@@ -306,7 +350,7 @@ describe('availability (spec §8)', () => {
     expect((await svc.getUserInfo({ dataset: 'imported', userId: '100001', asOf: '2026-11-30' })).availability).toBe('UNAVAILABLE')
   })
 
-  it('DEMO range outside the interval → UNAVAILABLE; partly outside → PARTIAL with null summaries', async () => {
+  it('DEMO range outside the interval → UNAVAILABLE; partly outside → PARTIAL: the summary counts the days with data, like the list (14.12.2026)', async () => {
     const outside = { dataset: 'demo', from: '2025-12-01', to: '2025-12-31' }
     expect((await svc.getUserRegistrations(outside)).availability).toBe('UNAVAILABLE')
     const partial = { dataset: 'demo', from: '2025-12-25', to: '2026-01-05' }
@@ -315,12 +359,16 @@ describe('availability (spec §8)', () => {
     expect(list.data.total).toBeGreaterThan(0)
     const summary = await svc.getUserSummary(partial)
     expect(summary.availability).toBe('PARTIAL')
-    expect(summary.data.total).toBeNull()
-    // Status view needs only the last day; the flow part of the summary stays null.
+    expect(summary.covered).toEqual({ from: CONFIG.from, to: '2026-01-05' })
+    // card = list: the same days counted
+    expect(summary.data.total).toBe(list.data.total)
+    expect((await svc.getVehicleSummary(partial)).data.additions).toBe((await svc.getVehicleAdditions({ ...partial, ...ALL })).data.total)
+    // Status view needs only the last day; the flows count the days with data.
     expect((await svc.getSubscriptionStatuses(partial)).availability).toBe('SUCCESS')
-    const subs = (await svc.getSubscriptionSummary(partial)).data
-    expect(subs.active).not.toBeNull()
-    expect(subs.activated).toBeNull()
+    const subsResult = await svc.getSubscriptionSummary(partial)
+    expect(subsResult.covered).toEqual({ from: CONFIG.from, to: '2026-01-05' })
+    expect(subsResult.data.active).not.toBeNull()
+    expect(subsResult.data.activated).toBe((await svc.getSubscriptionEvents({ ...partial, ...ALL, eventGroup: 'activation' })).data.total)
     // Snapshot day outside DEMO → status view unavailable.
     expect((await svc.getSubscriptionStatuses({ dataset: 'demo', from: '2026-11-28', to: '2026-12-04' })).availability).toBe('UNAVAILABLE')
   })
@@ -329,6 +377,29 @@ describe('availability (spec §8)', () => {
     expect(coverageOf('2026-01-01', '2026-12-03', CONFIG)).toBe('full')
     expect(coverageOf('2025-12-31', '2026-01-01', CONFIG)).toBe('partial')
     expect(coverageOf('2026-12-04', '2026-12-05', CONFIG)).toBe('none')
+  })
+})
+
+describe('Abunəlik hadisələri: each tab offers only options that can match (user, 13.12.2026)', () => {
+  it('every Hadisə / Kim option of a tab finds rows; the options split the tab total', async () => {
+    const { GROUP_FILTERS } = await import('../pages/Events')
+    for (const [group, { eventTypes, initiators }] of Object.entries(GROUP_FILTERS)) {
+      const total = (await svc.getSubscriptionEvents({ ...MONTH, ...ALL, eventGroup: group })).data.total
+      let byType = 0
+      for (const eventType of eventTypes) {
+        const n = (await svc.getSubscriptionEvents({ ...MONTH, ...ALL, eventGroup: group, eventType })).data.total
+        expect(n, `${group} ${eventType}`).toBeGreaterThan(0)
+        byType += n
+      }
+      expect(byType, group).toBe(total)
+      let byWho = 0
+      for (const initiatedBy of initiators) {
+        const n = (await svc.getSubscriptionEvents({ ...MONTH, ...ALL, eventGroup: group, initiatedBy })).data.total
+        expect(n, `${group} ${initiatedBy}`).toBeGreaterThan(0)
+        byWho += n
+      }
+      expect(byWho, group).toBe(total)
+    }
   })
 })
 
@@ -354,11 +425,10 @@ describe('İstifadəçilər — general-admin fields and filters', () => {
       const active = await everyone({ services: { [s]: 'ACTIVE' } })
       expect(active.rows.every((u) => u.services[s].includes('ACTIVE'))).toBe(true)
       expect(active.sums?.[s]).toBe(metric(`${p}_active`)) // Log: Aktiv
-      // Log: Hamısı = Aktiv + Balans yoxdur subscriptions on the day
+      // Log: Hamısı = Aktiv + Balans yoxdur (Gözləmədə too) on the day = the Ümumi panel's cards
       const open = await everyone({ services: { [s]: 'OPEN' } })
-      expect(open.rows.every((u) => u.services[s].some((x) => x === 'ACTIVE' || x === 'NO_BALANCE'))).toBe(true)
-      const snaps = ds.snapshotsOn(MONTH.to).filter((x) => x.service === s && (x.status === 'ACTIVE' || x.status === 'NO_BALANCE'))
-      expect(open.sums?.[s]).toBe(snaps.length)
+      expect(open.rows.every((u) => u.services[s].some((x) => ['ACTIVE', 'NO_BALANCE', 'PENDING'].includes(x)))).toBe(true)
+      expect(open.sums?.[s]).toBe(metric(`${p}_active`) + metric(`${p}_no_balance`))
       expect(open.sums?.[s]).toBeGreaterThan(active.sums?.[s] ?? Infinity)
     }
     const both = await everyone({ services: { EXAM: 'ACTIVE', PREMIUM: 'ACTIVE' } })
@@ -374,6 +444,40 @@ describe('İstifadəçilər — general-admin fields and filters', () => {
     expect(sums.autoReportAzn3 + sums.autoReportAzn6).toBe(metric('auto_report_total'))
     expect((await everyone({})).sums?.lotteryChances).toBe(metric('lottery_chances_total'))
     expect((await everyone({})).total).toBe(metric('users_total'))
+  })
+
+  it('new filters (user, 12.12.2026): Deaktiv / Abunə yoxdur, Kart Aktiv / silinmiş, Avto hesabat Uğursuz — parts sum to everyone', async () => {
+    const metrics = (await svc.getDailyMetrics({ ...MONTH, from: MONTH.to })).data
+    const metric = (key) => metrics.find((m) => m.metricKey === key)?.value
+    const everyone = (extra) => all({ from: '2000-01-01', ...extra })
+    const total = (await everyone({})).total
+    // Premium / İmtahan (one status per user): Aktiv + Balans yoxdur + Deaktiv + Abunə yoxdur = everyone
+    for (const s of ['PREMIUM', 'EXAM']) {
+      const n = async (w) => (await everyone({ services: { [s]: w } })).total
+      const [active, noBalance, deactivated, none] = [await n('ACTIVE'), await n('NO_BALANCE'), await n('DEACTIVATED'), await n('NONE')]
+      expect(deactivated, s).toBeGreaterThan(0)
+      expect(none, s).toBeGreaterThan(0)
+      expect(active + noBalance + deactivated + none, s).toBe(total)
+    }
+    const lic = await everyone({ services: { LICENSES: 'DEACTIVATED' } })
+    expect(lic.total).toBeGreaterThan(0)
+    expect(lic.rows.every((u) => u.services.LICENSES.length > 0 && u.services.LICENSES.every((x) => x === 'INACTIVE' || x === 'CANCELLED'))).toBe(true)
+    expect((await everyone({ services: { LICENSES: 'NONE' } })).rows.every((u) => u.services.LICENSES.length === 0)).toBe(true)
+    // Kart: Aktiv kart + Kartı silinmiş = Ümumi = the Ümumi panel card's three numbers
+    const cardActive = (await everyone({ card: 'ACTIVE' })).total
+    const cardDeleted = (await everyone({ card: 'DELETED' })).total
+    expect(cardActive).toBe(metric('card_customers_active'))
+    expect(cardDeleted).toBe(metric('card_customers_deleted'))
+    expect(cardActive + cardDeleted).toBe(metric('card_customers_total'))
+    // Avto hesabat: "Ən azı bir uğursuz cəhd" = users with a failed attempt by the day (buyers too)
+    const failed = await everyone({ autoReport: 'FAILED_ANY' })
+    expect(failed.total).toBeGreaterThan(0)
+    expect(failed.total).toBe(new Set(ds.autoReports.filter((r) => r.status !== 'SUCCESS' && calendarDateOf(r.attemptedAt) <= MONTH.to).map((r) => r.userId)).size)
+    // "Cəhd edib, ala bilməyənlər" = the analytics card of the same day (user, 13.12.2026)
+    const failedOnly = await everyone({ autoReport: 'FAILED_ONLY' })
+    const { cards } = (await svc.getAutoReportSummary({ dataset: 'demo', asOf: MONTH.to })).data
+    expect(failedOnly.total).toBe(cards.failedOnly)
+    expect(failedOnly.total).toBeLessThan(failed.total)
   })
 
   it('Status filter partitions the list', async () => {
@@ -409,5 +513,87 @@ describe('İstifadəçilər — general-admin fields and filters', () => {
     expect(azn6.total).toBeGreaterThan(0)
     expect(azn3.rows.some((u) => u.autoReports.AZN_6 > 0)).toBe(true)
     expect((await all()).rows.filter((u) => u.autoReports.AZN_3 + u.autoReports.AZN_6 > 0).length).toBeLessThan(total)
+  })
+})
+
+describe('after the full test (user, 13.12.2026)', () => {
+  it('Ümumi statistika of a past day counts the hesab statusu of THAT day = the Ümumi panel card', async () => {
+    const DAY = '2026-11-15'
+    const metrics = (await svc.getDailyMetrics({ dataset: 'demo', from: DAY, to: DAY })).data
+    const metric = (key) => metrics.find((m) => m.metricKey === key)?.value
+    const list = async (accountStatus) => (await svc.getUserRegistrations({ dataset: 'demo', from: '2000-01-01', to: DAY, ...ALL, accountStatus })).data
+    // a user deleted after DAY exists, so "today's status" would differ
+    expect(ds.users.some((u) => u.registeredAt.slice(0, 10) <= DAY && u.deletedOn > DAY && u.deletedOn <= '2026-12-02')).toBe(true)
+    expect((await list('ACTIVE')).total).toBe(metric('users_active'))
+    expect((await list('DELETED')).total).toBe(metric('users_inactive'))
+    expect((await list('DELETED')).rows.every((u) => u.accountStatus === 'DELETED')).toBe(true)
+    expect((await list()).total).toBe(metric('users_total'))
+  })
+
+  it('status / service columns sort in the business order, not by the internal code', async () => {
+    const order = (list, values) => list.map((v) => values.indexOf(v))
+    const isSorted = (xs) => xs.every((x, i) => i === 0 || xs[i - 1] <= x)
+    const vehicles = (await svc.getVehicleAdditions({ ...MONTH, ...ALL, sortBy: 'status', sortOrder: 'asc' })).data.rows
+    expect(new Set(vehicles.map((v) => v.status))).toEqual(new Set(['ACTIVE', 'NO_BALANCE', 'DELETED']))
+    expect(isSorted(order(vehicles.map((v) => v.status), ['ACTIVE', 'NO_BALANCE', 'DELETED']))).toBe(true)
+    const events = (await svc.getSubscriptionEvents({ ...MONTH, ...ALL, eventGroup: 'deactivation', sortBy: 'service', sortOrder: 'asc' })).data.rows
+    expect(isSorted(order(events.map((e) => e.service), ['VEHICLES', 'PREMIUM', 'EXAM', 'LICENSES']))).toBe(true)
+    const charges = (await svc.getChargeAttempts({ ...MONTH, ...ALL, sortBy: 'status', sortOrder: 'asc' })).data.rows
+    expect(isSorted(order(charges.map((c) => c.status), ['SUCCESS', 'FAILED']))).toBe(true)
+    // a vehicle's Deaktiv / Ləğv edilib reads Silinən: it sorts after Balans yoxdur, as one block
+    const byStatus = (await svc.getSubscriptionEvents({ ...MONTH, ...ALL, eventGroup: 'deactivation', service: 'VEHICLES', sortBy: 'status', sortOrder: 'asc' })).data.rows
+    const shown = byStatus.map((e) => (e.status === 'NO_BALANCE' || e.status === 'PENDING' ? 'NO_BALANCE' : 'DELETED'))
+    expect(new Set(shown)).toEqual(new Set(['NO_BALANCE', 'DELETED']))
+    expect(isSorted(order(shown, ['NO_BALANCE', 'DELETED']))).toBe(true)
+  })
+})
+
+describe('after the general check (user, 14.12.2026)', () => {
+  it('Abunəliklər: every tab lists its cards\' unit — no status = Ümumi; Aktiv / Balans yoxdur / deleted = their cards', async () => {
+    const list = (service, statuses) =>
+      service === 'VEHICLES'
+        ? svc.getVehicleSubscriptions({ ...MONTH, ...ALL, statuses: statuses ?? ['ACTIVE', 'NO_BALANCE'] })
+        : service === 'LICENSES'
+          ? svc.getLicenseSubscriptions({ ...MONTH, ...ALL, statuses })
+          : svc.getSubscriptionUsers({ ...MONTH, ...ALL, service, statuses })
+    for (const service of ['VEHICLES', 'LICENSES', 'PREMIUM', 'EXAM']) {
+      const card = (await svc.getSubscriptionSummary({ ...MONTH, service })).data
+      const total = (await list(service)).data.total
+      expect(total, `${service} Ümumi`).toBe(card.total)
+      expect((await list(service, ['ACTIVE'])).data.total, `${service} Aktiv`).toBe(card.active)
+      expect((await list(service, ['NO_BALANCE'])).data.total, `${service} Balans yoxdur`).toBe(card.noBalance)
+      if (service !== 'VEHICLES') {
+        const deleted = (await list(service, ['DELETED'])).data
+        expect(deleted.total, `${service} deleted`).toBe(card.deleted)
+        expect(deleted.total, service).toBeGreaterThan(0)
+        expect(card.active + card.noBalance + card.deleted, service).toBe(total)
+      }
+    }
+    // Vəsiqələr: a row per subscription (one user may have several), each with its license
+    const rows = (await list('LICENSES')).data.rows
+    expect(new Set(rows.map((r) => r.subscriptionId)).size).toBe(rows.length)
+    expect(new Set(rows.map((r) => r.userId)).size).toBeLessThan(rows.length)
+    expect(rows.every((r) => /^AZE \d{8}$/.test(r.license))).toBe(true) // the whole number (user, 17.12.2026)
+  })
+
+  it('Loto şansları card: its users = the list it opens (users with a chance)', async () => {
+    const metrics = (await svc.getDailyMetrics({ ...MONTH, from: MONTH.to })).data
+    const metric = (key) => metrics.find((m) => m.metricKey === key)?.value
+    const users = (await svc.getUserRegistrations({ ...MONTH, ...ALL, from: '2000-01-01', lottery: 'WITH' })).data
+    expect(users.total).toBe(metric('lottery_users_total'))
+    expect(users.sums.lotteryChances).toBe(metric('lottery_chances_total'))
+    expect(metric('lottery_users_total')).toBeLessThan(metric('lottery_chances_total'))
+  })
+})
+
+describe('a deleted license never comes back (user, 14.12.2026)', () => {
+  it('no Vəsiqə / Avtomobil event leaves a deleted status: a return is a new subscription', () => {
+    const deleted = ['INACTIVE', 'CANCELLED']
+    const back = ds.subscriptionEvents.filter((e) => (e.service === 'LICENSES' || e.service === 'VEHICLES') && deleted.includes(e.previousStatus))
+    expect(back).toEqual([])
+    // Premium can still come back after Deaktiv (it is not deleted)
+    expect(ds.subscriptionEvents.some((e) => e.service === 'PREMIUM' && deleted.includes(e.previousStatus) && e.status === 'ACTIVE')).toBe(true)
+    // licenses still return from Balans yoxdur when the money comes
+    expect(ds.subscriptionEvents.some((e) => e.service === 'LICENSES' && e.previousStatus === 'NO_BALANCE' && e.status === 'ACTIVE')).toBe(true)
   })
 })

@@ -27,15 +27,11 @@ export const DEMO_START_DATE = '2026-01-01'
  */
 export const DEMO_REFERENCE_DATE = todayIn(new Date())
 
-/**
- * The "to" date field is EXCLUSIVE (user request): to = 01.12 shows data up to and including 30.11,
- * never the "to" day itself. Internally every DateRange is inclusive; these convert at the edges.
+/*
+ * The "to" date field is the LAST INCLUDED day (user, 10.12.2026): Son 7 gün = 04.12 – 10.12,
+ * Bu gün = 10.12 – 10.12. The exclusive end (the next day's 00:00, Asia/Baku) exists only inside
+ * the services (e.g. asOfCutoffMs), never in the UI or the URL.
  */
-export const lastDayBefore = (to) => addDays(to, -1)
-/** The "to" field value for a range whose last included day is `lastDay`. */
-export const toFieldFor = (lastDay) => addDays(lastDay, 1)
-/** Inclusive range → what the from/to fields hold. */
-export const toFields = (r) => ({ from: r.from, to: toFieldFor(r.to) })
 
 /** Standard presets resolved against a "today" value inclusive. */
 export function resolveStandardPreset(preset, today) {
@@ -83,7 +79,7 @@ export function defaultRange(dataset, actualToday, importedBounds) {
 
 /**
  * Effective (inclusive) range of the date fields: an empty "from" starts at the dataset start, an
- * empty "to" ends at "today" (included); a filled "to" is exclusive — its day is not included.
+ * empty "to" ends at "today"; a filled "to" is the last included day.
  * A "to" before the dataset start yields an empty-data range, never a swapped one.
  */
 export function effectiveRange(
@@ -91,7 +87,7 @@ export function effectiveRange(
   fallback,
 ) {
   const from = selected.from ?? fallback?.from
-  const to = selected.to ? lastDayBefore(selected.to) : fallback?.to
+  const to = selected.to ?? fallback?.to
   if (!from || !to) return null
   return from <= to ? { from, to } : { from: to, to }
 }

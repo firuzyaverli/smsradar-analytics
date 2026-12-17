@@ -1,13 +1,23 @@
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
+import { useLayoutEffect, useRef } from 'react'
 
 /**
  * Read-only analytics table (spec §12): sticky header inside its own scroll container,
- * sortable headers (aria-sort).
+ * sortable headers (aria-sort). `scrollKey` names what the rows are (page, page size, sort, filters):
+ * when it changes the scroll container goes back to the top, so a new page starts at its first row.
  */
-export function DataTable({ caption, columns, rows, rowKey, sort, onSort, busy = false }) {
+export function DataTable({ caption, columns, rows, rowKey, sort, onSort, busy = false, scrollKey }) {
+  const scrollRef = useRef(null)
+  const shownKey = useRef(scrollKey)
+  useLayoutEffect(() => {
+    if (shownKey.current === scrollKey) return
+    shownKey.current = scrollKey
+    if (scrollRef.current) scrollRef.current.scrollTop = 0
+  })
   const head = 'sticky top-0 border-b border-border bg-table-head px-3 text-table-header whitespace-nowrap'
   return (
     <div
+      ref={scrollRef}
       className="relative max-h-[calc(100dvh-320px)] min-h-[200px] overflow-auto rounded-[var(--radius-card)] border border-border bg-card"
       role="region"
       aria-label={`${caption} (üfüqi sürüşdürmək olar)`}

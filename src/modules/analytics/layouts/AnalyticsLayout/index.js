@@ -2,6 +2,8 @@ import { BarChart3, Menu, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router'
 import { LoadingGate } from '../../components'
+import { useDayRollover } from '../../hooks/useDayRollover'
+import { useScrollPosition } from '../../hooks/useScrollPosition'
 import { useAuth } from '../../permissions'
 import { preloadPages } from '../../routes/lazyPages'
 import { AnalyticsSidebar } from '../AnalyticsSidebar'
@@ -28,6 +30,9 @@ export function AnalyticsLayout() {
   const drawerRef = useRef(null)
   const menuButtonRef = useRef(null)
   const { pathname } = useLocation()
+  useScrollPosition()
+  // a new day in Baku → reload onto it (no page stays on yesterday)
+  useDayRollover()
 
   const toggleCollapsed = useCallback(() => {
     setCollapsed((c) => {
@@ -40,10 +45,14 @@ export function AnalyticsLayout() {
     })
   }, [])
 
-  // After the first screen: fetch the other allowed sections so tab switches render at once.
-  useEffect(() => {
-    const id = setTimeout(() => preloadPages((p) => permissions.has(p)), 300)
-    return () => clearTimeout(id)
+  // After the first screen is SHOWN: fetch the other allowed sections so tab switches render at once.
+  // Not earlier (13.12.2026): loading and evaluating those chunks while the first page builds its
+  // data delayed the first page itself.
+  const preloaded = useRef(false)
+  const onPageReady = useCallback(() => {
+    if (preloaded.current) return
+    preloaded.current = true
+    setTimeout(() => preloadPages((p) => permissions.has(p)), 300)
   }, [permissions])
 
   const closeDrawer = useCallback(() => {
@@ -141,7 +150,7 @@ export function AnalyticsLayout() {
       >
         <div className="flex flex-col gap-[var(--layout-gap)] p-4 md:p-[var(--layout-content-padding)]">
           {/* Section open / switch: one page loader until every load of the new page is done. */}
-          <LoadingGate gateKey={pathname} className="flex flex-col gap-[var(--layout-gap)]">
+          <LoadingGate gateKey={pathname} onReady={onPageReady} className="flex flex-col gap-[var(--layout-gap)]">
             <Outlet />
           </LoadingGate>
         </div>

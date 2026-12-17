@@ -4,8 +4,11 @@ import { missingDaysInRange } from '../../dataset/switchRange'
 import { pageKind, useDateRange, usePresetOf } from '../../hooks/useDateRange'
 import { usePendingLoad } from '../../hooks/pendingQueries'
 import { useServiceQuery } from '../../hooks/useServiceQuery'
+import { DEMO_CONFIG } from '../../mock/config'
+import { demoHistoryFrom } from '../../mock/generator'
 import { MESSAGES } from '../../registry/labels'
 import { useAnalyticsService, useDatasetBounds } from '../../services/ServiceContext'
+import { formatDisplayDate } from '../../utils/dates'
 
 /**
  * Shared page frame: title, date filter and refresh, plus the dataset/availability states every
@@ -40,6 +43,8 @@ export function PageScaffold({
     [service, dataset, from, to],
   )
   const { state, refresh } = useServiceQuery(load, refreshSignal)
+  // an invalid date of the filter placed in the page: the page shows it (ctx.rangeError)
+  const [rangeError, setRangeError] = useState(null)
   const [refreshToken, setRefreshToken] = useState(0)
   const onRefresh = () => {
     refresh()
@@ -49,6 +54,15 @@ export function PageScaffold({
   const result = state.status === 'success' ? state.data : state.status === 'loading' ? state.previous : undefined
   const isLoading = loading || state.status === 'loading'
   const missing = range && result ? missingDaysInRange(range, result.data) : []
+
+  // A range that starts before the data (17.12.2026): say from which day there is data.
+  const firstDay = bounds[dataset]?.first
+  const startsBeforeData = Boolean(range && firstDay && range.from < firstDay)
+  const dataStart = startsBeforeData
+    ? `Məlumat ${formatDisplayDate(firstDay)} tarixindən başlayır.${
+        dataset === 'demo' ? ` Abunəlik tarixçəsi daha əvvəldən, ${formatDisplayDate(demoHistoryFrom(DEMO_CONFIG))} tarixindən var — yalnız Abunəlik analitikasında.` : ''
+      }`
+    : null
 
   const dateControls = (
     <>
@@ -60,6 +74,7 @@ export function PageScaffold({
           actualToday={actualToday}
           importedBounds={importedBounds}
           onChange={setSelected}
+          onError={dateRangeInContent ? setRangeError : undefined}
           disabled={dataset === 'imported' && !importedBounds}
         />
       )}
@@ -85,7 +100,7 @@ export function PageScaffold({
     placement = 'loading'
     body = <LoadingSkeleton rows={4} />
   } else if (result.availability === 'UNAVAILABLE' && !keepLayoutWhenUnavailable && !hideDateRange) {
-    body = <UnavailableState title={MESSAGES.noDataInRange} />
+    body = <UnavailableState title={MESSAGES.noDataInRange} description={dataStart} />
   } else {
     placement = 'content'
     body = children({
@@ -95,14 +110,23 @@ export function PageScaffold({
       metrics: result,
       refreshToken: refreshToken + refreshSignal,
       dateControls: dateRangeInContent ? dateControls : null,
+      rangeError: dateRangeInContent ? rangeError : null,
     })
   }
 
   return (
     <>
       <PageHeader title={title} actions={dateRangeInContent && placement !== 'header' ? null : dateControls} />
-      {!hideDateRange && result && result.availability === 'PARTIAL' && missing.length > 0 && !(detail && dataset === 'imported') && (
-        <Banner tone="warning">{MESSAGES.partialRange}</Banner>
+      {!hideDateRange && result && missing.length > 0 && !(detail && dataset === 'imported') && (result.availability === 'PARTIAL' || (dataStart && placement === 'content')) && (
+        <Banner tone="warning">
+          {MESSAGES.partialRange}
+          {dataStart && <span data-data-start={firstDay}> {dataStart}</span>}
+        </Banner>
+      )}
+      {rangeError && dateRangeInContent && placement === 'header' && (
+        <p role="alert" className="text-caption text-error-text" data-range-error>
+          {rangeError}
+        </p>
       )}
       {body}
     </>

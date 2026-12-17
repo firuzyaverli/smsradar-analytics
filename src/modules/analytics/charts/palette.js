@@ -8,15 +8,32 @@
  *   passes CVD (≥ 9.8) and normal-vision (≥ 17.2). Grays are intentional neutral states;
  *   #94A3B8 is below 3:1 contrast → table view + labels provide relief.
  */
+/**
+ * The ONE source of status colors (user, 13.12.2026): Aktiv green, Balans yoxdur orange,
+ * Deaktiv / Silinən red — status labels, Ümumi panel breakdowns, donut and analytics trees.
+ */
+export const STATUS_COLORS = { ACTIVE: '#0A8F73', NO_BALANCE: '#D97706', DEACTIVATED: '#DC5555' }
+
+/** Color of a raw status (subscription, vehicle or charge): Gözləmədə = Balans yoxdur; Ləğv / Silinən / Uğursuz = red. */
+export function statusColorOf(status) {
+  if (status === 'ACTIVE' || status === 'SUCCESS') return STATUS_COLORS.ACTIVE
+  if (status === 'NO_BALANCE' || status === 'PENDING') return STATUS_COLORS.NO_BALANCE
+  if (status === 'INACTIVE' || status === 'CANCELLED' || status === 'DELETED' || status === 'FAILED') return STATUS_COLORS.DEACTIVATED
+  return '#94A3B8'
+}
+
 export const SERIES_COLORS = {
-  active: '#0A8F73',
-  inactive: '#DC5555',
+  active: STATUS_COLORS.ACTIVE,
+  inactive: STATUS_COLORS.DEACTIVATED,
   total: '#4389D2',
-  pending: '#D97706',
+  pending: STATUS_COLORS.NO_BALANCE,
   unknown: '#94A3B8',
 }
 
 export const CHARGE_STACK_ORDER = ['SUCCESS', 'FAILED']
+
+/** Charge analitikası: the three money sources (not status colors — none of them is good or bad). */
+export const CHARGE_METHOD_COLORS = { VIRTUAL_BALANCE: '#7C3AED', MOBILE_BALANCE: '#0D9488', BANK_CARD: '#2563EB' }
 
 export const CHARGE_STATUS_COLORS = {
   SUCCESS: SERIES_COLORS.active,
@@ -36,10 +53,10 @@ export const DONUT_STATUS_GROUPS = [
 /** NO_BALANCE and CANCELLED have no spec color; chosen to pass the validator (see above). */
 export const SUBSCRIPTION_STATUS_COLORS = {
   ACTIVE: SERIES_COLORS.active,
-  PENDING: SERIES_COLORS.pending,
-  NO_BALANCE: '#8B5CF6',
-  INACTIVE: SERIES_COLORS.inactive,
-  CANCELLED: '#475569',
+  PENDING: STATUS_COLORS.NO_BALANCE,
+  NO_BALANCE: STATUS_COLORS.NO_BALANCE,
+  INACTIVE: STATUS_COLORS.DEACTIVATED,
+  CANCELLED: STATUS_COLORS.DEACTIVATED,
   UNKNOWN: SERIES_COLORS.unknown,
 }
 
@@ -52,7 +69,7 @@ export const SUBSCRIPTION_STATUS_COLORS = {
  */
 export const LIFECYCLE_UNKNOWN_COLOR = '#CBD5E1'
 export const LIFECYCLE_CATEGORY_COLORS = {
-  userBase: { ACTIVE: SERIES_COLORS.active, NEVER_SUBSCRIBED: '#8B5CF6', FORMER: SERIES_COLORS.inactive, UNKNOWN: LIFECYCLE_UNKNOWN_COLOR },
+  userBase: { ACTIVE: SERIES_COLORS.active, NEVER_PAID: STATUS_COLORS.NO_BALANCE, NEVER_SUBSCRIBED: '#8B5CF6', FORMER: SERIES_COLORS.inactive, UNKNOWN: LIFECYCLE_UNKNOWN_COLOR },
 }
 
 /**
@@ -116,11 +133,12 @@ export const END_REASON_COLORS = {
  * give the relief. Avto hesabat keeps a meaning pair: Uğurlu green, Uğursuz rose.
  */
 export const CARD_CHART_COLORS = {
+  // Aktiv, Balans yoxdur, Deaktiv (a darker shade; Avtomobillər has no Deaktiv part)
   vehicles: ['#2563EB', '#93C5FD'],
-  premium: ['#D97706', '#FCD34D'],
-  exam: ['#7C3AED', '#C4B5FD'],
-  licenses: ['#0D9488', '#5EEAD4'],
-  card_customers: ['#0284C7'],
+  premium: ['#D97706', '#FCD34D', '#78350F'],
+  exam: ['#7C3AED', '#C4B5FD', '#4C1D95'],
+  licenses: ['#0D9488', '#5EEAD4', '#134E4A'],
+  card_customers: ['#0284C7', '#7DD3FC'],
   lottery: ['#EA580C'],
   premium_exam: ['#C026D3'],
   auto_report: ['#059669', '#F43F5E'],

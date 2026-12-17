@@ -4,6 +4,7 @@ import {
   inEventGroup,
   looksLikeFullPhone,
   matchesEventFilters,
+  matchesFullPhone,
   matchesId,
   matchesMaskedPhone,
   matchesPlate,
@@ -45,6 +46,16 @@ describe('masked phone search (visible digits only, spec §9)', () => {
     expect(looksLikeFullPhone('050 123 45 12')).toBe(true)
     expect(looksLikeFullPhone('050')).toBe(false)
     expect(looksLikeFullPhone('+994 50 *** ** 12')).toBe(false)
+  })
+})
+
+describe('full phone search (every page and drawer, user 12.12.2026)', () => {
+  it.each(['0773268436', '994773268436', '773268436', '+994 77 326 84 36', '077 326-84-36', '8436', '077'])('%j finds 994773268436', (q) => {
+    expect(matchesFullPhone('994773268436', q)).toBe(true)
+    expect(matchesMaskedPhone('994773268436', q)).toBe(true)
+  })
+  it.each(['0503268436', '99-BA-958', 'abc', '-'])('%j does not match', (q) => {
+    expect(matchesFullPhone('994773268436', q)).toBe(false)
   })
 })
 

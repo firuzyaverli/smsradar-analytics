@@ -1,5 +1,5 @@
 /**
- * Metric registry / data dictionary (documented in docs/analytics/SERVICE_API.md).
+ * Metric registry / data dictionary (documented in docs/analytics/PROJECT_STATE.md §11).
  * Mock definitions — every business meaning still needs backend confirmation.
  */
 
@@ -9,14 +9,14 @@ const BOTH = ['demo', 'imported']
 const DEMO_ONLY = ['demo']
 
 const SUBSCRIPTION_SERVICES = [
-  { service: 'VEHICLES', prefix: 'vehicles', label: 'Avtomobillər', excelLabels: ['Avtomobillərin sayı'] },
-  { service: 'PREMIUM', prefix: 'premium', label: 'Premium', excelLabels: ['Premium userlərin sayı'] },
-  { service: 'EXAM', prefix: 'exam', label: 'İmtahan', excelLabels: ['İmtahan sayı'] },
+  { service: 'VEHICLES', prefix: 'vehicles', label: 'Avtomobillər', excelLabels: ['Avtomobillərin sayı', 'Avtomobillər'] },
+  { service: 'PREMIUM', prefix: 'premium', label: 'Premium', excelLabels: ['Premium userlərin sayı', 'Premium istifadəçiləri'] },
+  { service: 'EXAM', prefix: 'exam', label: 'İmtahan', excelLabels: ['İmtahan sayı', 'İmtahan istifadəçiləri'] },
   {
     service: 'LICENSES',
     prefix: 'licenses',
     label: 'Vəsiqələr',
-    excelLabels: ['Sürücülük vəsiqəsinin sayı'],
+    excelLabels: ['Sürücülük vəsiqəsinin sayı', 'Vəsiqələr'],
   },
 ]
 
@@ -34,14 +34,30 @@ const subscriptionSnapshots = SUBSCRIPTION_SERVICES.flatMap(({ service, prefix, 
   },
   {
     key: `${prefix}_inactive`,
-    label: `${label} — deaktiv abunəliklər`,
+    label: service === 'VEHICLES' || service === 'LICENSES' ? `${label} — silinən` : `${label} — deaktiv abunəliklər`,
     group: 'subscriptions',
     type: 'SNAPSHOT',
     unit: 'SUBSCRIPTION',
     service,
     // Excel has no "Deaktiv" column; total − active is NOT a valid derivation (other statuses exist).
     availableIn: DEMO_ONLY,
-    description: 'Günün sonuna Deaktiv və ya Ləğv edilib (silinmiş) statusunda olan abunəliklər.',
+    description:
+      service === 'VEHICLES'
+        ? 'Günün sonunadək silinmiş (deaktiv edilmiş) avtomobillər — deaktiv edilən avtomobil sistemdən silinir. Bazada deyil, Ümumi-yə daxil deyil.'
+        : service === 'LICENSES'
+          ? 'Günün sonunadək silinmiş vəsiqə abunəlikləri: deaktiv edilən abunəlik 5 dəqiqə sonra avtomatik silinir (Deaktiv + Ləğv edilib). Ümumi-yə daxildir.'
+          : 'Günün sonuna Deaktiv və ya Ləğv edilib (silinmiş) statusunda olan abunəliklər.',
+  },
+  {
+    key: `${prefix}_no_balance`,
+    label: `${label} — balans yoxdur`,
+    group: 'subscriptions',
+    type: 'SNAPSHOT',
+    unit: 'SUBSCRIPTION',
+    service,
+    // Excel has no such column (total − active would need the backend's confirmation).
+    availableIn: DEMO_ONLY,
+    description: 'Günün sonuna Balans yoxdur və ya Gözləmədə (ödəniş alınmayıb) statusunda olan abunəliklər.',
   },
   {
     key: `${prefix}_total`,
@@ -52,7 +68,11 @@ const subscriptionSnapshots = SUBSCRIPTION_SERVICES.flatMap(({ service, prefix, 
     service,
     availableIn: BOTH,
     excel: { labels: excelLabels, column: 'total' },
-    description: 'Günün sonuna mövcud olan bütün statuslarda abunəliklər.',
+    // Avtomobillər: a deactivated vehicle is deleted from the DB → Ümumi = Aktiv + Balans yoxdur.
+    description:
+      service === 'VEHICLES'
+        ? 'Günün sonuna bazada olan (silinməmiş) avtomobillər: Aktiv + Balans yoxdur (Gözləmədə daxil).'
+        : 'Günün sonuna bütün statuslarda abunəliklər: Aktiv + Balans yoxdur (Gözləmədə daxil) + Deaktiv.',
   },
 ])
 
@@ -65,8 +85,26 @@ export const METRICS = [
     type: 'SNAPSHOT',
     unit: 'USER',
     availableIn: BOTH,
-    excel: { labels: ['Kart müştərilərinin sayı'], column: 'total' },
+    excel: { labels: ['Kart müştərilərinin sayı', 'Kart müştəriləri'], column: 'total' },
     description: 'Günün sonuna qədər kart əlavə etmiş distinct istifadəçilər (sonradan silsələr də).',
+  },
+  {
+    key: 'card_customers_active',
+    label: 'Aktiv kart',
+    group: 'customers',
+    type: 'SNAPSHOT',
+    unit: 'USER',
+    availableIn: DEMO_ONLY,
+    description: 'Günün sonuna kartı əlavə edilmiş vəziyyətdə olan istifadəçilər.',
+  },
+  {
+    key: 'card_customers_deleted',
+    label: 'Kartı silinmiş',
+    group: 'customers',
+    type: 'SNAPSHOT',
+    unit: 'USER',
+    availableIn: DEMO_ONLY,
+    description: 'Kart əlavə etmiş, amma günün sonuna kartı silinmiş istifadəçilər (Ümumi − Aktiv).',
   },
   // Avto hesabat: one-time paid car-history reports, not a subscription.
   {
@@ -146,8 +184,17 @@ export const METRICS = [
     type: 'SNAPSHOT',
     unit: 'CHANCE',
     availableIn: BOTH,
-    excel: { labels: ['Şans sayı', 'Shans sayi'], column: 'total' },
+    excel: { labels: ['Şans sayı', 'Shans sayi', 'Loto şansları'], column: 'total' },
     description: 'Gün sonuna mövcud şanslar.',
+  },
+  {
+    key: 'lottery_users_total',
+    label: 'Şansı olan istifadəçilər',
+    group: 'customers',
+    type: 'SNAPSHOT',
+    unit: 'USER',
+    availableIn: DEMO_ONLY,
+    description: 'Gün sonuna ən azı bir loto şansı olan istifadəçilər (Ümumi statistika "Loto şansları" siyahısı).',
   },
   {
     key: 'premium_exam_active_users',
@@ -180,7 +227,7 @@ export const METRICS = [
   },
   {
     key: 'users_inactive',
-    label: 'Deaktiv istifadəçilər',
+    label: 'Silinmiş istifadəçilər',
     group: 'users',
     type: 'SNAPSHOT',
     unit: 'USER',

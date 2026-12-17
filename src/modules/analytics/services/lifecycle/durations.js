@@ -41,6 +41,15 @@ export const TENURE_BUCKETS = [
   bucket('D1095_PLUS', '3+ il', 1095, null),
 ]
 
+/** Month-end active users by time since registration — how long they have been in the base (user, 09.12.2026). */
+export const REGISTRATION_TENURE_BUCKETS = [
+  bucket('D0_30', '1 aydan az', 0, 30),
+  bucket('D30_90', '1–3 ay', 30, 90),
+  bucket('D90_180', '3–6 ay', 90, 180),
+  bucket('D180_365', '6–12 ay', 180, 365),
+  bucket('D365_PLUS', '1 il və daha çox', 365, null),
+]
+
 /** Chart 4 — completed activity duration (days). */
 export const COMPLETED_DURATION_BUCKETS = [
   bucket('D0_1', '1 gündən az', 0, 1),

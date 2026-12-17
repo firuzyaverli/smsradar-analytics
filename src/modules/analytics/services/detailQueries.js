@@ -1,4 +1,5 @@
 import { isActivation, isDeactivation } from '../mock/generator'
+import { PLATFORMS, SERVICES } from '../registry/enums'
 
 /**
  * Pure filtering/sorting helpers of the detail pages (spec §9, §12).
@@ -12,13 +13,15 @@ const SEPARATORS = /[\s+\-()]/g
  * "gizli rəqəmlər təxmin edilməsin"):
  * - 1–2 digits → operator prefix starts with them, or the last two digits end with them;
  * - longer input → must appear verbatim in the compact masked form (`99450*****12`);
- *   a leading 0 is read as the country code (`050` → `99450`). A full unmasked number
- *   therefore never matches — full-number search needs an authorised backend endpoint.
+ *   a leading 0 is read as the country code (`050` → `99450`).
+ * - a full number (no `*`, every list since bug 8) matches any digits it contains.
  */
 export function matchesMaskedPhone(masked, query) {
   if (!query.trim()) return true
   const q = query.replace(SEPARATORS, '')
   if (!q) return false
+  // a full number (every list shows it — bug 8)
+  if (!masked.includes('*')) return matchesFullPhone(masked, query)
   const parts = /^\+?(\d+)\s+(\d+)\s+[*\s]+?(\d+)$/.exec(masked.trim())
   if (/^\d{1,2}$/.test(q) && parts) {
     const prefix = parts[2] ?? ''
@@ -28,6 +31,22 @@ export function matchesMaskedPhone(masked, query) {
   const compact = masked.replace(SEPARATORS, '')
   const normalized = q.startsWith('0') ? `994${q.slice(1)}` : q
   return compact.includes(normalized)
+}
+
+/**
+ * Phone search over a FULL number, the same on every page and drawer (user, 12.12.2026):
+ * `0773268436`, `994773268436`, `+994 77 326 84 36` and `773268436` find the same person.
+ * Only a phone-like term (digits, spaces, +, -, parentheses) is a phone search — a plate's
+ * digits (`99-BA-958`) never match phones. A leading 0 is the country code (`050…` = `99450…`).
+ */
+export function matchesFullPhone(phone, query) {
+  const term = (query ?? '').trim()
+  if (!term) return true
+  if (!/^[\d\s+\-()]+$/.test(term)) return false
+  const q = term.replace(/\D/g, '')
+  if (!q) return false
+  const digits = (phone ?? '').replace(/\D/g, '')
+  return digits.includes(q) || (q.startsWith('0') && digits.startsWith(`994${q.slice(1)}`))
 }
 
 /** True when the input looks like a full phone number (more digits than are ever visible). */
@@ -80,6 +99,20 @@ export function matchesEventFilters(
 ) {
   return (!eventType || e.eventType === eventType) && (!eventGroup || inEventGroup(e, eventGroup))
 }
+
+/**
+ * Status / service / platform columns sort in the business order everywhere (user, 13.12.2026),
+ * never by the internal code: Aktiv → Balans yoxdur → Gözləmədə → Deaktiv → Ləğv edilib → Silinən;
+ * Uğurlu → Uğursuz; services in the tab order (Avtomobillər, Premium, İmtahan, Vəsiqələr).
+ * The key is a digit string, so the usual compare orders it numerically.
+ */
+const rankBy = (order) => {
+  const rank = Object.fromEntries(order.map((v, i) => [v, String(i + 1)]))
+  return (value) => rank[value] ?? String(order.length + 1)
+}
+export const statusRank = rankBy(['ACTIVE', 'SUCCESS', 'NO_BALANCE', 'PENDING', 'INACTIVE', 'CANCELLED', 'DELETED', 'FAILED'])
+export const serviceRank = rankBy(SERVICES)
+export const platformRank = rankBy(PLATFORMS)
 
 /**
  * Stable sort by one column with a tiebreak (default column DESC, then the row ID DESC).

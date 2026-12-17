@@ -22,7 +22,7 @@ import {
 const iso = (ms) => (ms === null || ms === undefined ? null : new Date(ms).toISOString())
 
 /** Lifecycle of one user + service. `history` = { intervals, charges } of that user + service. */
-export function computeLifecycle({ user, service, history, coverageRaw, asOf, cutoffMs = asOfCutoffMs(asOf) }) {
+export function computeLifecycle({ user, service, history, coverageRaw, asOf, cutoffMs = asOfCutoffMs(asOf), subscribed = false }) {
   const coverage = evaluateCoverage(coverageRaw, user.registeredAtMs, cutoffMs)
   const clipped = clipAtCutoff(history.intervals, cutoffMs)
   const periods = reconstructPeriods(clipped, { userId: user.userId, service })
@@ -62,8 +62,13 @@ export function computeLifecycle({ user, service, history, coverageRaw, asOf, cu
     phone: user.phone,
     maskedPhone: user.maskedPhone,
     registeredAt: user.registeredAt,
+    registeredAtMs: user.registeredAtMs,
+    // Internal (not listed / exported): the as-of cutoff — the current month's durations end here —
+    // and the spans the subscription was on (Aktiv / Balans yoxdur / Gözləmədə) before it.
+    cutoffMs,
+    openSpans: (history.openSpans ?? []).filter((s) => s.startMs < cutoffMs).map((s) => ({ startMs: s.startMs, endMs: s.endMs !== null && s.endMs < cutoffMs ? s.endMs : null })),
     accessStatus,
-    lifecycleSegment: segmentOf(accessStatus, periods.length, complete),
+    lifecycleSegment: segmentOf(accessStatus, periods.length, complete, subscribed),
     billingStatus: billingStatusOf(lastCharge, activeAccessTypes),
     subscriptionIds: [...new Set(clipped.map((i) => i.subscriptionId))],
     firstActivatedAt: firstKnown ? iso(first.startMs) : null,
@@ -94,7 +99,8 @@ export function computeLifecycle({ user, service, history, coverageRaw, asOf, cu
     // A confirmed re-activation: an earlier period's end was observed and another period followed
     // (two pieces split only by missing history may be one continuous period).
     hasConfirmedReactivation: periods.slice(0, -1).some((p) => isEndKnown(coverage, p)),
-    lastDeactivationReason: lastCompleted && accessStatus !== 'ACTIVE' ? (lastCompleted.endReason ?? 'UNKNOWN') : null,
+    // The reason of the last stop, also for someone active again ("Son dayanma" has a date — bug 6).
+    lastDeactivationReason: lastCompleted ? (lastCompleted.endReason ?? 'UNKNOWN') : null,
     historyCoverage: {
       completeness: coverage.completeness,
       coverageFrom: iso(coverage.fromMs),
@@ -108,13 +114,15 @@ export function computeLifecycle({ user, service, history, coverageRaw, asOf, cu
 
 /**
  * LifecycleSegment priority (PART 2 §4): confirmed active → ACTIVE; not active with confirmed
- * past activity → FORMER; not active and never active in a COMPLETE history → NEVER_SUBSCRIBED;
+ * past activity → FORMER; not active and never active in a COMPLETE history → NEVER_PAID when the
+ * row had subscribed (subscribed, the money never taken — Balans yoxdur / Gözləmədə, or deleted
+ * before paying; every subscription row), else NEVER_SUBSCRIBED (never subscribed at all);
  * anything else → UNKNOWN.
  */
-export function segmentOf(accessStatus, observedPeriods, complete) {
+export function segmentOf(accessStatus, observedPeriods, complete, subscribed = false) {
   if (accessStatus === 'ACTIVE') return 'ACTIVE'
   if (accessStatus === 'INACTIVE' && observedPeriods > 0) return 'FORMER'
-  if (accessStatus === 'INACTIVE' && complete) return 'NEVER_SUBSCRIBED'
+  if (accessStatus === 'INACTIVE' && complete) return subscribed ? 'NEVER_PAID' : 'NEVER_SUBSCRIBED'
   return 'UNKNOWN'
 }
 
@@ -135,8 +143,7 @@ function billingStatusOf(lastCharge, activeAccessTypes) {
  * row per car / license subscription: its "registration" is its creation, its periods are its
  * own Aktiv spans; rowId = subscriptionId).
  */
-export function computeLifecycles(ds, service, asOf, unit = 'USER') {
-  const cutoffMs = asOfCutoffMs(asOf)
+export function computeLifecycles(ds, service, asOf, unit = 'USER', cutoffMs = asOfCutoffMs(asOf)) {
   const rows = []
   if (unit === 'SUBSCRIPTION') {
     for (const sub of ds.subscriptions) {
@@ -144,14 +151,22 @@ export function computeLifecycles(ds, service, asOf, unit = 'USER') {
       const owner = ds.userById.get(sub.userId)
       const entity = { userId: sub.userId, phone: owner?.phone ?? '', maskedPhone: owner?.maskedPhone ?? '', registeredAt: sub.createdAt, registeredAtMs: sub.createdAtMs }
       const coverageRaw = { completeness: 'COMPLETE', coverageFromMs: sub.createdAtMs, coverageThroughMs: null, missingIntervals: [], timestampPrecision: 'SECOND' }
-      const row = computeLifecycle({ user: entity, service, history: ds.subscriptionHistoryOf(sub.subscriptionId), coverageRaw, asOf, cutoffMs })
-      rows.push({ ...row, rowId: sub.subscriptionId, subscriptionId: sub.subscriptionId, subscriptionDisplay: sub.display })
+      // every subscription row is subscribed: one never Aktiv is "joined, never charged" (Balans yoxdur), not "never subscribed"
+      const row = computeLifecycle({ user: entity, service, history: ds.subscriptionHistoryOf(sub.subscriptionId), coverageRaw, asOf, cutoffMs, subscribed: true })
+      row.rowId = sub.subscriptionId
+      row.subscriptionId = sub.subscriptionId
+      row.subscriptionDisplay = sub.display
+      rows.push(row)
     }
     return rows
   }
+  // Users who created a subscription of the service by the cutoff (deleted ones too): the status
+  // tree's "Qoşulanlar" (user, 09.12.2026); the rest never subscribed.
+  const subscribedUsers = new Set(ds.subscriptions.filter((s) => s.service === service && s.createdAtMs < cutoffMs).map((s) => s.userId))
   for (const user of ds.users) {
     if (user.registeredAtMs >= cutoffMs) continue
-    rows.push(computeLifecycle({ user, service, history: ds.historyOf(user.userId, service), coverageRaw: ds.coverageOf(user.userId, service), asOf, cutoffMs }))
+    const history = ds.historyOf(user.userId, service)
+    rows.push(computeLifecycle({ user, service, history, coverageRaw: ds.coverageOf(user.userId, service), asOf, cutoffMs, subscribed: subscribedUsers.has(user.userId) }))
   }
   return rows
 }

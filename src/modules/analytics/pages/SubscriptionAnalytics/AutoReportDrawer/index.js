@@ -106,7 +106,7 @@ export function AutoReportDrawer({ drill, onClose }) {
       const bytes = await writeTableXlsx(
         {
           sheetName: AUTO_REPORT_TITLE,
-          columns: exportColumns.map((c) => ({ header: c.header, width: c.width })),
+          columns: exportColumns.map((c) => ({ header: c.header, width: c.width, type: c.type })),
           rows: all.data.rows.map((r) => exportColumns.map((c) => c.value(r) ?? '')),
         },
         autoReportExportInfo({ query, drill, search: request.search, rowCount: all.data.rows.length, exportedAt: now() }),
@@ -134,6 +134,7 @@ export function AutoReportDrawer({ drill, onClose }) {
           rows={result.data.rows}
           rowKey={(r) => r.rowId}
           sort={sort}
+          scrollKey={`${JSON.stringify(request)}|${page}|${pageSize}`}
           onSort={(key) => {
             setSort((s) => (s.by === key ? { by: key, order: s.order === 'asc' ? 'desc' : 'asc' } : { by: key, order: DESC_FIRST.includes(key) ? 'desc' : 'asc' }))
             setPage(1)
@@ -173,7 +174,7 @@ export function AutoReportDrawer({ drill, onClose }) {
           <TextFilter
             label={byUser ? 'Axtarış (User ID və ya mobil)' : 'Axtarış (User ID, mobil, maşın nömrəsi və ya tranzaksiya)'}
             value={search}
-            placeholder={byUser ? '100003 / 994501234567' : '100003 / 994501234567 / 77-RB'}
+            placeholder={byUser ? '100003 / 0501234567' : '100003 / 0501234567 / 77-RB'}
             width="w-[260px]"
             onChange={(v) => {
               setSearch(v)

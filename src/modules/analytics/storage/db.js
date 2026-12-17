@@ -16,8 +16,16 @@ export const DB_VERSION = 3
 /** v2 store of the first Log format (set name × filter rows) — replaced by `logCells` in v3. */
 const LEGACY_LOG_STORE = 'userLogs'
 
-export function openAnalyticsDb(name = DB_NAME) {
+/**
+ * `onClose`: this connection was closed because another tab opens a newer version (`blocking`) —
+ * the caller drops it and opens again on the next use, instead of keeping the other tab waiting.
+ */
+export function openAnalyticsDb(name = DB_NAME, { onClose } = {}) {
   return openDB(name, DB_VERSION, {
+    blocking(_current, _next, event) {
+      event.target.close()
+      onClose?.()
+    },
     upgrade(db, oldVersion) {
       if (oldVersion < 1) {
         const metrics = db.createObjectStore('dailyMetrics', { keyPath: ['datasetId', 'date', 'metricKey', 'service'] })

@@ -67,7 +67,8 @@ export function KpiHead({
         <p className="text-card-value leading-tight font-bold text-text-primary tabular-nums" data-value={valueAttr} aria-busy={busy || undefined}>
           {value}
         </p>
-        <p className="truncate text-body text-text-secondary">{label}</p>
+        {/* the whole label, on as many lines as it needs — never cut off (17.12.2026) */}
+        <p className="text-body leading-snug break-words text-text-secondary">{label}</p>
         {caption && <p className="text-caption leading-snug text-text-secondary/80">{caption}</p>}
       </div>
     </div>

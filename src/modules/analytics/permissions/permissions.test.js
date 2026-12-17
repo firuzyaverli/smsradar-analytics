@@ -17,7 +17,7 @@ function navLabels() {
 }
 
 describe('permission provider', () => {
-  it('DEMO default grants all permissions and shows the four sidebar sections only (no Charge əməliyyatları, no Avtomobillər)', async () => {
+  it('DEMO default grants all permissions and shows the five sidebar sections only (no Charge əməliyyatları, no Avtomobillər)', async () => {
     renderApp()
     await screen.findByRole('heading', { name: 'Ümumi panel' })
     expect(navLabels()).toEqual([
@@ -25,6 +25,7 @@ describe('permission provider', () => {
       'Ümumi statistika',
       'Abunəliklər',
       'Abunəlik analitikası',
+      'Charge analitikası',
     ])
   })
 
@@ -40,10 +41,10 @@ describe('permission provider', () => {
     expect(await screen.findByRole('heading', { name: 'Giriş qadağandır' })).toBeInTheDocument()
   })
 
-  it('without analytics.view_details: detail sections hidden and detail routes blocked (Abunəlik analitikası needs only analytics.view)', async () => {
+  it('without analytics.view_details: detail sections hidden and detail routes blocked (Abunəlik / Charge analitikası need only analytics.view)', async () => {
     renderApp({ path: '/analytics/charges', permissions: without('analytics.view_details') })
     expect(await screen.findByRole('heading', { name: 'Giriş qadağandır' })).toBeInTheDocument()
-    expect(navLabels()).toEqual(['Ümumi panel', 'Abunəlik analitikası'])
+    expect(navLabels()).toEqual(['Ümumi panel', 'Abunəlik analitikası', 'Charge analitikası'])
   })
 
   it.each(['analytics.import', 'analytics.export'])('%s can be switched off independently', async (perm) => {

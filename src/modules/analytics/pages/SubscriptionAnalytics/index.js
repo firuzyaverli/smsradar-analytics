@@ -1,29 +1,31 @@
-import { CircleCheck, History, LogOut, RotateCcw, UserRound, UserX, Users } from 'lucide-react'
+import { History, UserPlus, UserRound } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { LIFECYCLE_CATEGORY_COLORS } from '../../charts/palette'
-import { DateInput, ErrorState, KPI_CARD_CLASS, KpiHead, KpiWatermark, LoadingGate, LoadingSkeleton, PageHeader, RefreshButton, UnavailableState } from '../../components'
+import { LIFECYCLE_UNKNOWN_COLOR, ordinalColors } from '../../charts/palette'
+import { DateInput, ErrorState, LoadingGate, LoadingSkeleton, PageHeader, RefreshButton, UnavailableState } from '../../components'
 import { useServiceQuery } from '../../hooks/useServiceQuery'
 import { useUrlFilters } from '../../hooks/useUrlFilters'
 import { usePermission } from '../../permissions'
 import {
-  LIFECYCLE_CARDS,
   LIFECYCLE_CHARTS,
   LIFECYCLE_DATASET,
   lifecycleTextsOf,
+  HISTORY_PARTS,
+  SUBSCRIBED_CARD,
+  SUBSCRIBED_PARTS,
 } from '../../registry/lifecycleMetrics'
 import { AUTO_REPORT_SERVICE, AUTO_REPORT_TITLE } from '../../registry/autoReportMetrics'
 import { SERVICE_LABELS } from '../../registry/labels'
 import { useAnalyticsService } from '../../services/ServiceContext'
-import { formatDisplayDate, formatDisplayDateTime } from '../../utils/dates'
+import { formatDisplayDate, formatDisplayDateTime, liveMomentLabel } from '../../utils/dates'
 import { formatNumber } from '../../utils/format'
 import { AutoReportContent } from './AutoReportContent'
+import { TreeCard } from './TreeCard'
 import { AutoReportDrawer } from './AutoReportDrawer'
 import { LifecycleDrawer } from './LifecycleDrawer'
 import { MonthlyCard } from './MonthlyCard'
 import {
-  cardRelationOf,
   chartTrendData,
-  formatShare,
+  deletedNotActiveLabel,
   isShown,
   LIFECYCLE_AS_OF_MAX,
   LIFECYCLE_AS_OF_MIN,
@@ -39,15 +41,6 @@ const TAB_LABELS = { ...SERVICE_LABELS, [AUTO_REPORT_SERVICE]: AUTO_REPORT_TITLE
 
 export const LIFECYCLE_UNAVAILABLE_MESSAGE =
   'Abunəlik analitikasının hesablanması üçün istifadəçilərin tarixi abunəlik məlumatları tələb olunur.'
-
-const CARD_LOOK = {
-  active: { icon: CircleCheck, tone: 'teal' },
-  everUsed: { icon: Users, tone: 'blue' },
-  former: { icon: LogOut, tone: 'red' },
-  neverSubscribed: { icon: UserX, tone: 'violet' },
-  singlePeriodInactive: { icon: History, tone: 'orange' },
-  returningActive: { icon: RotateCcw, tone: 'amber' },
-}
 
 /**
  * Month-flow charts in page order and what each month's column counts (shown under the title),
@@ -72,6 +65,27 @@ const CHARTS = [
   },
 ]
 
+/**
+ * Premium only (user, 09.12.2026): are the subscribers old users or newly registered? Two views of
+ * the same split by time since registration — Aktiv + Balans yoxdur (default) and Aktiv only.
+ */
+const TENURE_SERVICES = ['PREMIUM']
+const TENURE_VIEWS = [
+  {
+    id: 'OPEN',
+    chartId: 'registrationTenureFlow',
+    label: 'Aktiv + Balans yoxdur',
+    note: 'Hər ayın sonunda abunəliyi Aktiv və ya Balans yoxdur olanlar — o vaxtadək bazada nə qədər müddətdir (qeydiyyatdan bəri)',
+  },
+  {
+    id: 'ACTIVE',
+    chartId: 'registrationTenureActiveFlow',
+    label: 'Aktiv',
+    note: 'Hər ayın sonunda aktiv olanlar — o vaxtadək bazada nə qədər müddətdir (qeydiyyatdan bəri)',
+  },
+]
+const TENURE_TITLE = 'Qeydiyyatdan bəri keçən müddət'
+
 /** Query state: keeps the previous result while reloading (stable layout). */
 function useLifecycleQuery(load, refreshToken) {
   const { state, refresh } = useServiceQuery(load, refreshToken)
@@ -88,6 +102,7 @@ export function SubscriptionAnalyticsPage() {
   const texts = lifecycleTextsOf(svc)
   const [refreshToken, setRefreshToken] = useState(0)
   const [drill, setDrill] = useState(null)
+  const [dateError, setDateError] = useState(null)
   const tabRefs = useRef([])
 
   const isAutoReport = svc === AUTO_REPORT_SERVICE
@@ -130,9 +145,16 @@ export function SubscriptionAnalyticsPage() {
           max={LIFECYCLE_AS_OF_MAX}
           fallback={LIFECYCLE_AS_OF_MAX}
           onChange={(d) => setFilters({ asOf: d === LIFECYCLE_AS_OF_MAX ? undefined : d })}
+          onInvalid={setDateError}
         />
       </div>
       <RefreshButton onRefresh={onRefresh} loading={summary.loading} />
+      {dateError && (
+        // a line of its own in the header: it covers nothing and never widens the toolbar (17.12.2026)
+        <p role="alert" className="w-0 min-w-full text-caption text-error-text xl:text-right" data-date-error>
+          {dateError}
+        </p>
+      )}
     </>
   )
 
@@ -191,28 +213,22 @@ export function SubscriptionAnalyticsPage() {
         ) : (
           <>
             <p className="-mt-2 text-caption text-text-secondary">
-              {SERVICE_LABELS[svc]} · {formatDisplayDate(asOf)} günün sonu (Bakı vaxtı) · {texts.populations[population]}:{' '}
+              {SERVICE_LABELS[svc]} · {liveMomentLabel(asOf, result.generatedAt, service.isLive) ?? `${formatDisplayDate(asOf)} günün sonu`} (Bakı vaxtı) · {texts.populations[population]}:{' '}
               {formatNumber(result.data.total)} {texts.noun}.
               {texts.unit === 'SUBSCRIPTION' ? ' Hər abunəlik ayrıca sayılır (bir istifadəçinin bir neçə abunəliyi ola bilər).' : ''}
+              {/* bug 15: why Avtomobillər differs from the other tabs */}
+              {svc === 'VEHICLES'
+                ? ' Avtomobillərdə "Deaktiv edib" yoxdur: silinən maşın real bazadan silinir və heç yerdə sayılmır (Ümumi panel kimi). Ona görə "Abunəsi olanlar" hazırda bazada ən azı bir maşını olan istifadəçilərdir; silinmiş maşınlar yalnız aylıq qrafiklərdə, mövcud olduqları aylarda görünür.'
+                : ''}
               {canDrill ? ' Siyahını görmək üçün karta və ya qrafikdəki sütuna klikləyin.' : ''}
             </p>
-            <TotalCard data={result.data} texts={texts} canDrill={canDrill} onDrill={openDrill} />
-            <p className="-mb-2 text-caption text-text-secondary">
-              Aşağıdakı kartlar ayrı qruplar deyil, bir-birinin içindədir — ona görə toplanmır. Ümumi sayı yalnız yuxarıdakı üç hissə təşkil edir.
-            </p>
-            <section aria-label="Abunəlik kartları" className="grid grid-cols-1 gap-[var(--layout-gap)] sm:grid-cols-2 xl:grid-cols-3">
-              {LIFECYCLE_CARDS.map((card) => (
-                <LifecycleCard
-                  key={card.id}
-                  card={card}
-                  text={texts.cards[card.id]}
-                  value={result.data.cards[card.id]}
-                  relation={cardRelationOf(card.id, result.data.cards, result.data.total, texts)}
-                  canDrill={canDrill}
-                  onOpen={() => openDrill({ cardId: card.id })}
-                />
-              ))}
-            </section>
+            {/* The same two trees on every tab (user, 09.12.2026): the last status (= the Ümumi panel) and the history. */}
+            {result.data.subscribed && (
+              <>
+                <StatusTreeCard data={result.data} texts={texts} service={svc} canDrill={canDrill} onDrill={openDrill} />
+                <HistoryTreeCard data={result.data} texts={texts} canDrill={canDrill} onDrill={openDrill} />
+              </>
+            )}
             <section aria-label="Abunəlik qrafikləri" className="grid grid-cols-1 gap-[var(--layout-gap)] xl:grid-cols-2">
               <div className="min-w-0 xl:col-span-2">
                 <CumulativeIndicators query={query} refreshToken={refreshToken} onDrill={canDrill ? openDrill : null} />
@@ -220,6 +236,7 @@ export function SubscriptionAnalyticsPage() {
               {CHARTS.map((c) => (
                 <LifecycleChart key={c.id} def={c} query={query} refreshToken={refreshToken} onDrill={canDrill ? openDrill : null} />
               ))}
+              {TENURE_SERVICES.includes(svc) && <RegistrationTenure query={query} refreshToken={refreshToken} onDrill={canDrill ? openDrill : null} />}
             </section>
           </>
         )}
@@ -230,127 +247,112 @@ export function SubscriptionAnalyticsPage() {
   )
 }
 
-/** Total breakdown order: every row is in exactly one segment (sum = total). */
-const TOTAL_SEGMENTS = ['ACTIVE', 'FORMER', 'NEVER_SUBSCRIBED', 'UNKNOWN']
-
 /**
- * "Ümumi istifadəçilər" / "Ümumi abunəliklər": the population total and how it splits — active /
- * former / never active (sum = total). "Naməlum" is listed only when it is not empty.
+ * Status tree (every tab, user 09.12.2026) — the same counts as the Ümumi panel, Ümumi
+ * statistika and Abunəliklər, by the last status:
+ * - Premium / İmtahan (users): Ümumi istifadəçilər = Heç vaxt qoşulmayıb + Qoşulanlar;
+ *   Qoşulanlar = Aktiv + Balans yoxdur + Deaktiv edib.
+ * - Avtomobillər / Vəsiqələr (subscriptions): Ümumi abunəliklər = Aktiv + Balans yoxdur (+ Deaktiv
+ *   edib on Vəsiqələr; a deleted vehicle is gone from the real DB).
+ * "Aktiv" is the "Hazırda aktiv" card (data-card="active").
  */
-function TotalCard({ data, texts, canDrill, onDrill }) {
-  const { total, segments, population } = data
-  const rowClass = 'flex w-full items-center justify-between gap-3 rounded-[var(--radius-control)] border border-border px-3 py-2 text-left'
-  const row = (key, label, note, count, dot, action, actionLabel) => {
-    const content = (
-      <>
-        <span className="flex min-w-0 items-start gap-2">
-          {dot && <span className="mt-1.5 size-2 shrink-0 rounded-full" style={{ background: dot }} aria-hidden="true" />}
-          <span className="min-w-0">
-            <span className="block text-body text-text-primary">{label}</span>
-            <span className="block text-caption text-text-secondary">{note}</span>
-          </span>
-        </span>
-        <span className="shrink-0 text-right">
-          <span className="block text-section-title font-bold tabular-nums text-text-primary" data-value={count}>
-            {formatNumber(count)}
-          </span>
-          <span className="block text-caption text-text-secondary">{formatShare(count, total)}</span>
-        </span>
-      </>
-    )
+function StatusTreeCard({ data, texts, service, canDrill, onDrill }) {
+  const { total, segments, subscribed, open, population } = data
+  const parts = SUBSCRIBED_PARTS.filter((p) => !(service === 'VEHICLES' && p.id === 'deactivated')).map((base) => ({ ...base, ...texts.partTexts?.[base.id] })).map((p) => ({
+    id: p.id,
+    label: p.label,
+    note: p.description,
+    count: subscribed.parts[p.id] ?? 0,
+    drill: { cardId: p.id },
+    actionLabel: `${texts.subscribed} — ${p.label}`,
+    attrs: p.id === 'active' ? { 'data-card': 'active' } : {},
+  }))
+  const openLine = (
+    <span data-open="active">
+      {texts.unit === 'USER' ? 'Faiz — qoşulanlara görə. ' : ''}Aktiv + Balans yoxdur (Ümumi paneldə bu iki sətrin cəmi{service === 'VEHICLES' ? '' : '; Ümumi rəqəmi Deaktivi də sayır'}):{' '}
+      <span className="font-semibold tabular-nums text-text-primary" data-value={open.total}>
+        {formatNumber(open.total)}
+      </span>
+    </span>
+  )
+  const head = { icon: UserRound, tone: 'blue', label: texts.total.label, caption: texts.populations[population], count: total, drill: { cardId: 'total' } }
+  // switching tabs: the previous tab's data may still be on screen for a moment
+  if (texts.unit === 'SUBSCRIPTION' && !data.users) return null
+  if (texts.unit === 'SUBSCRIPTION') {
+    // Like Premium (user, 10.12.2026): all users → without / with a subscription → their
+    // subscriptions by the last status (= the Ümumi panel's card). Users are not a list here.
+    const { users } = data
     return (
-      <li key={key} data-total-part={key}>
-        {action && count > 0 ? (
-          <button type="button" onClick={action} aria-label={actionLabel} className={`${rowClass} hover:bg-neutral-bg`}>
-            {content}
-          </button>
-        ) : (
-          <div className={rowClass}>{content}</div>
-        )}
-      </li>
+      <TreeCard
+        dataCard="total"
+        heading="Ümumi saydan"
+        head={{ icon: UserRound, tone: 'blue', label: 'Ümumi istifadəçilər', caption: 'Bütün istifadəçilər', count: users.total }}
+        leaves={[{ id: 'NEVER_SUBSCRIBED', label: texts.owners.none, note: texts.owners.noneNote, count: users.none }]}
+        group={{
+          id: SUBSCRIBED_CARD.id,
+          icon: UserPlus,
+          label: texts.owners.label,
+          note: texts.owners.note,
+          count: users.owners,
+          partsTotal: { label: texts.total.label, note: texts.owners.parts, count: subscribed.total, shareText: 'abunəlik', drill: { cardId: SUBSCRIBED_CARD.id } },
+          parts,
+          footer: openLine,
+        }}
+        canDrill={canDrill}
+        onDrill={onDrill}
+      />
     )
   }
+  const segment = (id) => ({ id, label: texts.segments[id], note: texts.segmentNotes[id], count: segments[id] ?? 0, drill: { chartId: 'userBase', categoryId: id } })
   return (
-    <section aria-label={texts.total.label} className={KPI_CARD_CLASS} data-card="total">
-      <KpiWatermark />
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
-        <div className="lg:w-64 lg:shrink-0">
-          {canDrill && total > 0 ? (
-            <button
-              type="button"
-              onClick={() => onDrill({ cardId: 'total' })}
-              aria-label={`${texts.total.label}: ${formatNumber(total)} — siyahını aç`}
-              className="-m-2 rounded-xl p-2 text-left hover:bg-neutral-bg/60"
-            >
-              <KpiHead icon={UserRound} tone="blue" value={formatNumber(total)} valueAttr={String(total)} label={texts.total.label} caption={texts.populations[population]} />
-            </button>
-          ) : (
-            <KpiHead icon={UserRound} tone="blue" value={formatNumber(total)} valueAttr={String(total)} label={texts.total.label} caption={texts.populations[population]} />
-          )}
-        </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-3">
-          <div>
-            <h2 className="mb-2 text-caption font-semibold text-text-secondary">Ümumi saydan</h2>
-            <ul className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {TOTAL_SEGMENTS.filter((id) => isShown({ id, count: segments[id] ?? 0 })).map((id) =>
-                row(
-                  id,
-                  texts.segments[id],
-                  texts.segmentNotes[id],
-                  segments[id] ?? 0,
-                  LIFECYCLE_CATEGORY_COLORS.userBase[id],
-                  canDrill ? () => onDrill({ chartId: 'userBase', categoryId: id }) : null,
-                  `${texts.segments[id]}: ${formatNumber(segments[id] ?? 0)} — siyahını aç`,
-                ),
-              )}
-            </ul>
-          </div>
-        </div>
-      </div>
-    </section>
+    <TreeCard
+      dataCard="total"
+      heading="Ümumi saydan"
+      head={head}
+      leaves={[segment('NEVER_SUBSCRIBED'), { ...segment('UNKNOWN'), optional: true }]}
+      group={{
+        id: SUBSCRIBED_CARD.id,
+        icon: UserPlus,
+        label: texts.subscribed,
+        note: 'ən azı bir dəfə abunə olub · aşağıda son statusu',
+        count: subscribed.total,
+        drill: { cardId: SUBSCRIBED_CARD.id },
+        parts,
+        footer: openLine,
+      }}
+      canDrill={canDrill}
+      onDrill={onDrill}
+    />
   )
 }
 
-function LifecycleCard({ card, text, value, relation, canDrill, onOpen }) {
-  const look = CARD_LOOK[card.id]
-  const notApplicable = value.availability === 'NOT_APPLICABLE'
-  const clickable = canDrill && !notApplicable && value.value > 0
-  const head = (
-    <KpiHead
-      icon={look.icon}
-      tone={look.tone}
-      value={notApplicable ? '—' : formatNumber(value.value)}
-      valueAttr={notApplicable ? 'not-applicable' : String(value.value)}
-      label={text.label}
-      caption={notApplicable ? 'Bu populyasiyada tətbiq edilmir' : text.description}
-    />
-  )
-  const body = (
-    <>
-      {head}
-      {!notApplicable && relation && (
-        <p className="mt-3 border-t border-border pt-2 text-caption font-medium text-text-primary" data-relation={card.id}>
-          {relation}
-        </p>
-      )}
-    </>
-  )
+/**
+ * History tree (every tab, user 09.12.2026): the same subscribed rows as the status tree, by how
+ * many times they were Aktiv and whether they are active now. First two = Aktiv above, last three =
+ * Balans yoxdur + Deaktiv above (the last one: joined, never Aktiv — user, 12.12.2026).
+ */
+function HistoryTreeCard({ data, texts, canDrill, onDrill }) {
+  const { subscribed, cards } = data
+  const value = (id) => cards[id]?.value ?? 0
+  const notActive = subscribed.total - subscribed.parts.active
+  const user = texts.unit === 'USER'
   return (
-    <div className={KPI_CARD_CLASS} data-card={card.id}>
-      <KpiWatermark />
-      {clickable ? (
-        <button
-          type="button"
-          onClick={onOpen}
-          aria-label={`${text.label}: ${formatNumber(value.value)} — siyahını aç`}
-          className="-m-2 rounded-xl p-2 text-left hover:bg-neutral-bg/60"
-        >
-          {body}
-        </button>
-      ) : (
-        body
-      )}
-    </div>
+    <TreeCard
+      dataCard="history"
+      heading="Neçə dəfə aktiv olub və indi aktivdirmi"
+      head={{
+        icon: History,
+        tone: 'violet',
+        label: `${texts.subscribed} — tarixçə`,
+        caption: user ? 'Yuxarıdakı qoşulanlar, bu dəfə tarixçəyə görə' : 'Yuxarıdakı abunəliklər, bu dəfə tarixçəyə görə',
+        count: subscribed.total,
+        drill: { cardId: SUBSCRIBED_CARD.id },
+      }}
+      leaves={HISTORY_PARTS.map((p) => ({ ...p, ...texts.historyTexts?.[p.id] })).map((p) => ({ id: p.id, label: p.label, note: p.description, count: value(p.id), drill: { cardId: p.id }, attrs: { 'data-card': p.id } }))}
+      footer={`Faiz — ${user ? 'qoşulanlara' : 'abunəliklərə'} görə. İlk ikisinin cəmi = yuxarıdakı Aktiv (${formatNumber(subscribed.parts.active)}), son üçünün cəmi = ${user ? 'Balans yoxdur + Deaktiv edib' : 'aktiv olmayanlar'} (${formatNumber(notActive)}).`}
+      canDrill={canDrill}
+      onDrill={onDrill}
+    />
   )
 }
 
@@ -373,10 +375,159 @@ function LifecycleChart({ def, query, refreshToken, onDrill, children }) {
   const texts = lifecycleTextsOf(svc)
   const data = months ? chartTrendData(def.id, months, texts) : null
   const title = texts.chartTitles[def.id] ?? LIFECYCLE_CHARTS[def.id].title
+  // Aylıq hərəkət: why "Deaktiv olan" is less than Abunəliklər "Silinən" (user, 10.12.2026).
+  const last = months?.at(-1)
+  const notActiveNote =
+    last && last.deletedNotActive !== undefined
+      ? (() => {
+          const count = (id) => last.buckets.find((b) => b.id === id)?.count ?? 0
+          const stopped = count('USER_CANCELLED') + count('ADMIN_DEACTIVATED')
+          const label = deletedNotActiveLabel(texts)
+          const panel = texts.unit === 'SUBSCRIPTION' ? 'Silinən' : 'Deaktiv edən'
+          const back = last.deactivatedBack ?? 0
+          const total = stopped + back + last.deletedNotActive
+          // "Deaktiv olan" = every Aktiv → not Aktiv: the user, an admin, or the balance ran out (one word, one meaning — user 12.12.2026)
+          const allStopped = last.buckets.filter((b) => !['REGISTERED', 'NEW', 'RETURNING'].includes(b.id)).reduce((n, b) => n + b.count, 0)
+          return (
+            <p className="text-caption text-text-secondary" data-deleted-not-active={last.deletedNotActive} data-deactivated-back={back}>
+              {monthLabel(last.month)}: Aktiv olan − Deaktiv olan = Aktivlərdə dəyişmə. «Deaktiv olan» — {formatNumber(allStopped)} (Aktiv idi, Aktiv olmayan statusa keçdi: istifadəçi,
+              admin və ya balans bitib); onlardan istifadəçi + admin — {formatNumber(stopped)}
+              {back > 0 ? `; ay içində deaktiv edib, ay sonuna yenə Aktiv olan — ${formatNumber(back)} (yalnız «Aktiv olan»da sayılır)` : ''}. {label} —{' '}
+              {formatNumber(last.deletedNotActive)}: artıq Aktiv deyildi, ona görə «Deaktiv olan»a daxil deyil (tooltipdə və cədvəldə ayrıca sətir). Cəmi {formatNumber(total)} = Abunəliklər
+              səhifəsində «{panel}».
+            </p>
+          )
+        })()
+      : null
   return (
     <MonthlyCard id={def.id} wide={def.wide} title={title} period={periodOf(def.note[texts.unit], data, asOf)} state={stateOf(q)} data={data} onRetry={q.refresh} onDrill={onDrill}>
+      {notActiveNote}
       {children}
     </MonthlyCard>
+  )
+}
+
+/**
+ * Qeydiyyatdan bəri keçən müddət (Premium): cards of the as-of date — per tenure group its Aktiv
+ * and Aktiv + Balans yoxdur users — and the month-by-month chart with an Aktiv / Aktiv + Balans
+ * yoxdur switch. Every number opens its list (the chart category of the as-of month).
+ */
+function RegistrationTenure({ query, refreshToken, onDrill }) {
+  const service = useAnalyticsService()
+  const { dataset, service: svc, asOf, population } = query
+  const [viewId, setViewId] = useState('OPEN')
+  // Both views load at once: the cards show both numbers.
+  const loadOpen = useMemo(
+    () => () => service.getChartTrend({ dataset, service: svc, asOf, population, chartId: 'registrationTenureFlow' }),
+    [service, dataset, svc, asOf, population],
+  )
+  const loadActive = useMemo(
+    () => () => service.getChartTrend({ dataset, service: svc, asOf, population, chartId: 'registrationTenureActiveFlow' }),
+    [service, dataset, svc, asOf, population],
+  )
+  const queries = { OPEN: useLifecycleQuery(loadOpen, refreshToken), ACTIVE: useLifecycleQuery(loadActive, refreshToken) }
+  const view = TENURE_VIEWS.find((v) => v.id === viewId)
+  const q = queries[viewId]
+  const texts = lifecycleTextsOf(svc)
+  const months = q.result?.data?.months
+  const data = months ? chartTrendData(view.chartId, months, texts) : null
+
+  const toggle = (
+    <div role="group" aria-label={`${TENURE_TITLE}: kim sayılır`} className="inline-flex rounded-[var(--radius-control)] border border-border p-0.5">
+      {TENURE_VIEWS.map((v) => (
+        <button
+          key={v.id}
+          type="button"
+          aria-pressed={v.id === viewId}
+          onClick={() => setViewId(v.id)}
+          className={`h-7 rounded-[calc(var(--radius-control)-2px)] px-2.5 text-caption ${v.id === viewId ? 'bg-primary font-semibold text-white' : 'text-text-secondary hover:bg-neutral-bg'}`}
+        >
+          {v.label}
+        </button>
+      ))}
+    </div>
+  )
+
+  return (
+    <>
+      <div className="min-w-0 xl:col-span-2">
+        <TenureCards queries={queries} asOf={asOf} onDrill={onDrill} />
+      </div>
+      <MonthlyCard
+        id="registrationTenureFlow"
+        wide
+        title={TENURE_TITLE}
+        period={periodOf(view.note, data, asOf)}
+        state={stateOf(q)}
+        data={data}
+        onRetry={q.refresh}
+        onDrill={onDrill}
+        actions={toggle}
+      />
+    </>
+  )
+}
+
+/** One card per tenure group (as-of date): Aktiv and Aktiv + Balans yoxdur; "Naməlum" only when not empty. */
+function TenureCards({ queries, asOf, onDrill }) {
+  const error = Object.values(queries).find((q) => q.error)
+  if (error) return <ErrorState onRetry={error.refresh} />
+  const last = Object.fromEntries(TENURE_VIEWS.map((v) => [v.id, queries[v.id].result?.data?.months?.at(-1)]))
+  if (!last.OPEN || !last.ACTIVE) {
+    // answered without a month, or failed: the chart card below says it; no endless loading row here
+    return TENURE_VIEWS.some((v) => !queries[v.id].result && !queries[v.id].error) ? <LoadingSkeleton rows={1} /> : null
+  }
+  const countOf = (viewId, id) => last[viewId].buckets.find((b) => b.id === id)?.count ?? 0
+  const categories = LIFECYCLE_CHARTS.registrationTenureFlow.categories.filter((c) => isShown({ id: c.id, count: countOf('OPEN', c.id) }))
+  const colors = ordinalColors(categories.filter((c) => c.id !== 'UNKNOWN').length, 'blue')
+  const totalOf = (viewId) => last[viewId].buckets.reduce((n, b) => n + b.count, 0)
+  const value = (view, c) => {
+    const count = countOf(view.id, c.id)
+    const body = (
+      <>
+        <span className="text-caption text-text-secondary">{view.label}</span>
+        <span className="text-body font-bold tabular-nums text-text-primary" data-value={count}>
+          {formatNumber(count)}
+        </span>
+      </>
+    )
+    const rowClass = 'flex w-full items-center justify-between gap-2 rounded-[var(--radius-control)] px-2 py-1 text-left'
+    return (
+      <li key={view.id} data-view={view.id}>
+        {onDrill && count > 0 ? (
+          <button
+            type="button"
+            onClick={() => onDrill({ chartId: view.chartId, categoryId: c.id, mode: last[view.id].month })}
+            aria-label={`${c.label} — ${view.label}: ${formatNumber(count)} — siyahını aç`}
+            className={`${rowClass} hover:bg-neutral-bg`}
+          >
+            {body}
+          </button>
+        ) : (
+          <div className={rowClass}>{body}</div>
+        )}
+      </li>
+    )
+  }
+  return (
+    <section aria-label={`${TENURE_TITLE}: ${formatDisplayDate(asOf)} vəziyyəti`} className="rounded-[var(--radius-card)] border border-border bg-card p-[var(--layout-card-padding)] shadow-[var(--shadow-card)]">
+      <h3 className="text-body font-semibold text-text-primary">{TENURE_TITLE}</h3>
+      <p className="mb-3 text-caption text-text-secondary">
+        {formatDisplayDate(asOf)} vəziyyəti: Premium abunəçilər qeydiyyatdan bəri keçən müddətə görə. Cəmi: {formatNumber(totalOf('ACTIVE'))} aktiv ·{' '}
+        {formatNumber(totalOf('OPEN'))} Aktiv + Balans yoxdur.
+      </p>
+      <ul className="grid grid-cols-1 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+        {categories.map((c, n) => (
+          <li key={c.id} data-tenure={c.id} className="rounded-[var(--radius-control)] border border-border px-2 py-2">
+            <span className="mb-1 flex items-center gap-2 px-2 text-body font-semibold text-text-primary">
+              <span className="size-2 shrink-0 rounded-full" style={{ background: c.id === 'UNKNOWN' ? LIFECYCLE_UNKNOWN_COLOR : colors[n] }} aria-hidden="true" />
+              {c.label}
+            </span>
+            <ul className="flex flex-col">{TENURE_VIEWS.map((v) => value(v, c))}</ul>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 

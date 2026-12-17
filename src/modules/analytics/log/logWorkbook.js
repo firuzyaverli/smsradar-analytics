@@ -1,14 +1,13 @@
-import { loadExcelJs } from '../excel/workbook'
+import { DATE_FORMAT, excelDate, loadExcelJs } from '../excel/workbook'
 import { LOG_COLUMNS } from '../registry/enums'
 import { LOG_COLUMN_LABELS } from '../registry/labels'
+import { hasLogColumn } from './logModel'
 
 const fill = (argb) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } })
 const HEAD_FILL = { ACTIVE: fill('FF9BC2E6'), ALL: fill('FFFFE699') }
 const CATEGORY_FILL = fill('FF00FFFF')
+const CLOSED_FILL = { type: 'pattern', pattern: 'lightUp', fgColor: { argb: 'FF9CA3AF' }, bgColor: { argb: 'FFF3F4F6' } }
 const BORDER = { style: 'thin', color: { argb: 'FFD9D9D9' } }
-
-/** "01/12/2026" — the date format of the user's sheet. */
-export const sheetDate = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`
 
 /**
  * Log sheet export in the layout of the user's daily Excel:
@@ -25,7 +24,9 @@ export async function writeLogXlsx(matrix, info) {
     const c = 2 + i * LOG_COLUMNS.length
     ws.mergeCells(1, c, 1, c + LOG_COLUMNS.length - 1)
     const head = ws.getCell(1, c)
-    head.value = sheetDate(d)
+    // a real date, shown as everywhere else: 03.12.2026 (BUG-17, 17.12.2026)
+    head.value = excelDate(d)
+    head.numFmt = DATE_FORMAT
     head.font = { bold: true, size: 12 }
     head.alignment = { horizontal: 'center' }
     LOG_COLUMNS.forEach((col, j) => {
@@ -51,6 +52,7 @@ export async function writeLogXlsx(matrix, info) {
         const cell = excelRow.getCell(2 + i * LOG_COLUMNS.length + j)
         const v = day[col]?.value
         if (v !== undefined) cell.value = v
+        else if (!hasLogColumn(row.category, col)) cell.fill = CLOSED_FILL // a closed cell: hatched as on screen; an empty one is just not Set
         cell.numFmt = '#,##0'
         cell.border = { bottom: BORDER, right: BORDER }
       })

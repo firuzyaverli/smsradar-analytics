@@ -142,6 +142,11 @@ describe('user lifecycle', () => {
     expect(life([], { ...completeCov, coverageFromMs: REG + day(10) }).lifecycleSegment).toBe('UNKNOWN')
     expect(segmentOf('UNKNOWN', 0, true)).toBe('UNKNOWN')
   })
+  it('subscribed but never active (the money never taken) → NEVER_PAID, not NEVER_SUBSCRIBED', () => {
+    expect(segmentOf('INACTIVE', 0, true, true)).toBe('NEVER_PAID')
+    expect(segmentOf('INACTIVE', 0, true, false)).toBe('NEVER_SUBSCRIBED')
+    expect(segmentOf('INACTIVE', 1, true, true)).toBe('FORMER')
+  })
   it('unknown cutoff instant without an observed open interval → UNKNOWN status', () => {
     const r = life([iv(REG + day(10), REG + day(20))], { ...completeCov, coverageThroughMs: CUTOFF - day(30) })
     expect(r.accessStatus).toBe('UNKNOWN')
@@ -155,7 +160,7 @@ describe('user lifecycle', () => {
     expect(former.totalActiveDurationMs).toBe(day(70))
 
     const returning = life([iv(CUTOFF - day(100), CUTOFF - day(70)), iv(CUTOFF - day(50), null)])
-    expect(returning).toMatchObject({ lifecycleSegment: 'ACTIVE', hasConfirmedReactivation: true, currentActiveDurationMs: day(50), timeSinceFirstActivationMs: day(100) })
+    expect(returning).toMatchObject({ lifecycleSegment: 'ACTIVE', hasConfirmedReactivation: true, currentActiveDurationMs: day(50), timeSinceFirstActivationMs: day(100), lastDeactivationReason: 'USER_CANCELLED' }) // active again: the last stop keeps its reason (bug 6)
 
     // Two pieces separated only by missing history are not a confirmed re-activation.
     const gap = { fromMs: CUTOFF - day(70), toMs: CUTOFF - day(50) }

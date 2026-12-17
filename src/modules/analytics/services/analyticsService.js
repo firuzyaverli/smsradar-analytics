@@ -22,7 +22,9 @@ import {
   listSubscriptionUsers,
   listUsers,
   listVehicles,
+  listServiceSubscriptions,
   listVehicleSubscriptions,
+  statusesOn,
   subscriptionInfo,
   subscriptionSummary,
   userInfo,
@@ -30,6 +32,7 @@ import {
   vehicleSummary,
 } from './demoDetail'
 import { createAutoReportService, demoAutoReportSource } from './autoReport/service'
+import { chargeMethodMonthly, chargeMethodSummary } from './chargeMethods'
 import { dashboardMonthly } from './dashboardMonthly'
 import { createLifecycleService } from './lifecycle/service'
 import { demoLifecycleSource } from './lifecycle/source'
@@ -58,7 +61,13 @@ function rangeAvailability(rows, from, to) {
 
 export function createAnalyticsService(deps) {
   const demoConfig = deps.demoConfig ?? DEMO_CONFIG
-  const demo = () => getDemoDataset(demoConfig)
+  /**
+   * The live app (`deps.live`): the DEMO base as of the current moment, to the minute — today
+   * holds only what happened so far, and every page reads the same base (user, 10.12.2026).
+   */
+  const liveMs = () => (deps.live ? Math.floor(deps.now().getTime() / 60_000) * 60_000 : null)
+  const liveConfig = () => (deps.live ? { ...demoConfig, cutoffAt: new Date(liveMs()).toISOString() } : demoConfig)
+  const demo = () => getDemoDataset(liveConfig())
   const fetchedAt = () => deps.now().toISOString()
 
   /**
@@ -73,14 +82,22 @@ export function createAnalyticsService(deps) {
     return { availability, data, generatedAt: ds.generatedAt, fetchedAt: fetchedAt() }
   }
 
-  /** Range summary: values only for a fully covered range (null otherwise — never a partial sum). */
+  /**
+   * Range summary. A range partly outside the data counts what exists in it, exactly like the detail
+   * lists (user, 14.12.2026: the card = the list): PARTIAL + `covered` { from, to } = the days the
+   * data covers, for the page to say so.
+   */
   const summary = async (q, empty, build) => {
     const covered = coverageOf(q.from, q.to, demoConfig)
     if (q.dataset !== 'demo' || covered === 'none') return unavailable(empty)
     const ds = demo()
-    if (covered === 'partial') return { availability: 'PARTIAL', data: empty, generatedAt: ds.generatedAt, fetchedAt: fetchedAt() }
-    return { availability: 'SUCCESS', data: build(ds), generatedAt: ds.generatedAt, fetchedAt: fetchedAt() }
+    if (covered === 'partial') {
+      return { availability: 'PARTIAL', data: build(ds, q), covered: coveredRange(q), generatedAt: ds.generatedAt, fetchedAt: fetchedAt() }
+    }
+    return { availability: 'SUCCESS', data: build(ds, q), generatedAt: ds.generatedAt, fetchedAt: fetchedAt() }
   }
+  /** The days of [from, to] the data has. */
+  const coveredRange = (q) => ({ from: q.from < demoConfig.from ? demoConfig.from : q.from, to: q.to > demoConfig.to ? demoConfig.to : q.to })
 
   const unavailable = (data) => ({
     availability: 'UNAVAILABLE',
@@ -127,11 +144,13 @@ export function createAnalyticsService(deps) {
   }
 
   // Subscription lifecycle: the same DEMO base (users, status events, charges) as every panel.
-  const lifecycle = createLifecycleService({ now: deps.now, source: () => demoLifecycleSource(demoConfig) })
+  const lifecycle = createLifecycleService({ now: deps.now, source: () => demoLifecycleSource(demoConfig), liveCutoffMs: liveMs })
   // Avto hesabat (one-time reports, not a subscription): the same base's users + report payments.
-  const autoReports = createAutoReportService({ now: deps.now, source: () => demoAutoReportSource(demoConfig) })
+  const autoReports = createAutoReportService({ now: deps.now, source: () => demoAutoReportSource(liveConfig()) })
 
   return {
+    /** The live app: today's data is as of the current minute (see liveMomentLabel). */
+    isLive: Boolean(deps.live),
     ...lifecycle,
     ...autoReports,
 
@@ -139,7 +158,8 @@ export function createAnalyticsService(deps) {
       if (dataset !== 'demo' || !isWithin(date, demoConfig.from, demoConfig.to)) return unavailable({})
       const ds = demo()
       const counts = {}
-      for (const s of ds.snapshotsOn(date)) if (s.service === service) counts[s.status] = (counts[s.status] ?? 0) + 1
+      // The same units as every panel: Premium / İmtahan one status per user, no deleted vehicles.
+      for (const status of statusesOn(ds, date, service)) counts[status] = (counts[status] ?? 0) + 1
       const total = Object.values(counts).reduce((a, b) => a + (b ?? 0), 0)
       return { availability: total === 0 ? 'EMPTY' : 'SUCCESS', data: counts, generatedAt: ds.generatedAt, fetchedAt: fetchedAt() }
     },
@@ -200,13 +220,20 @@ export function createAnalyticsService(deps) {
       detail(q, (ds) => listSubscriptionUsers(ds, q), isWithin(q.to, demoConfig.from, demoConfig.to) ? 'full' : 'none'),
     getVehicleSubscriptions: (q) =>
       detail(q, (ds) => listVehicleSubscriptions(ds, q), isWithin(q.to, demoConfig.from, demoConfig.to) ? 'full' : 'none'),
+    /** Vəsiqələr tab: one row per license subscription on `to` (= the cards' unit), deleted ones too. */
+    getLicenseSubscriptions: (q) =>
+      detail(q, (ds) => listServiceSubscriptions(ds, { ...q, service: 'LICENSES' }), isWithin(q.to, demoConfig.from, demoConfig.to) ? 'full' : 'none'),
     getSubscriptionEvents: (q) => detail(q, (ds) => listSubscriptionEvents(ds, q)),
     getChargeAttempts: (q) => detail(q, (ds) => listCharges(ds, q)),
 
-    getUserSummary: (q) => summary(q, { total: null, android: null, ios: null, other: null }, (ds) => userSummary(ds, q)),
-    getVehicleSummary: (q) => summary(q, { additions: null, uniqueUsers: null, uniqueVehicles: null }, (ds) => vehicleSummary(ds, q)),
+    getUserSummary: (q) => summary(q, { total: null, android: null, ios: null, other: null }, (ds, cq) => userSummary(ds, cq)),
+    getVehicleSummary: (q) => summary(q, { additions: null, uniqueUsers: null, uniqueVehicles: null }, (ds, cq) => vehicleSummary(ds, cq)),
     getChargeSummary: (q) =>
-      summary(q, { attempts: null, successful: null, failed: null, uniqueSuccessfulSubscriptions: null }, (ds) => chargeSummary(ds, q)),
+      summary(q, { attempts: null, successful: null, failed: null, uniqueSuccessfulSubscriptions: null }, (ds, cq) => chargeSummary(ds, cq)),
+    /** Charge analitikası: successful payments by money source (+ the paying users) over [from, to]. */
+    getChargeMethodSummary: (q) => summary(q, null, (ds, cq) => chargeMethodSummary(ds, cq)),
+    /** Charge analitikası: successful payments by money source, the last 12 months up to `to`. */
+    getChargeMethodMonthly: (q) => summary({ ...q, from: q.to }, null, (ds) => chargeMethodMonthly(ds, q)),
 
     async getSubscriptionSummary(q) {
       const covered = coverageOf(q.from, q.to, demoConfig)
@@ -219,21 +246,31 @@ export function createAnalyticsService(deps) {
         inactive: null,
         created: null,
         deletions: null,
+        deletionsFromActive: null,
+        deletionsFromNoBalance: null,
         activated: null,
         deactivated: null,
       }
       if (q.dataset !== 'demo' || covered === 'none') return unavailable(empty)
       const ds = demo()
+      // partly outside the data: what exists in the range, like the list (user, 14.12.2026)
       return {
         availability: covered === 'full' ? 'SUCCESS' : 'PARTIAL',
-        data: subscriptionSummary(ds, q, covered, snapshotCovered),
+        ...(covered === 'full' ? {} : { covered: coveredRange(q) }),
+        data: subscriptionSummary(ds, q, 'full', snapshotCovered),
         generatedAt: ds.generatedAt,
         fetchedAt: fetchedAt(),
       }
     },
 
-    listLogCells: async (dataset) => readLogCells(await deps.getDb(), dataset),
-    saveLogCell: async (cell) => saveLogCell(await deps.getDb(), cell),
+    /**
+     * Log cells; a DEMO cell Set from another data version (or before versions were kept) is
+     * `stale`: the demo numbers changed since, so it no longer matches the panels. It is kept and
+     * marked, never deleted (user, 10.12.2026).
+     */
+    listLogCells: async (dataset) =>
+      (await readLogCells(await deps.getDb(), dataset)).map((c) => (dataset === 'demo' && c.dataVersion !== demoConfig.version ? { ...c, stale: true } : c)),
+    saveLogCell: async (cell) => saveLogCell(await deps.getDb(), cell.datasetId === 'demo' ? { ...cell, dataVersion: demoConfig.version } : cell),
     deleteLogCells: async ({ dataset, ...match }) => deleteLogCells(await deps.getDb(), dataset, match),
 
     async getUserInfo({ dataset, userId, asOf }) {

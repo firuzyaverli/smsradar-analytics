@@ -51,9 +51,10 @@ export function Pagination({ page, pageSize, total, onPage, onPageSize }) {
               className={`${btn} ${p === page ? 'border-primary bg-primary text-white hover:bg-primary-hover' : ''}`}
               onClick={() => onPage(p)}
               aria-current={p === page ? 'page' : undefined}
-              aria-label={`Səhifə ${p}`}
+              aria-label={`Səhifə ${formatNumber(p)}`}
             >
-              {p}
+              {/* grouped like every number: 10 491 (user, 14.12.2026) */}
+              {formatNumber(p)}
             </button>
           ),
         )}

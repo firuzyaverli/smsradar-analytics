@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { MonthlyChart } from '../../../charts'
 import { ChartCard } from '../../../components'
+import { MESSAGES } from '../../../registry/labels'
 import { formatNumber } from '../../../utils/format'
 
 /**
@@ -9,14 +10,16 @@ import { formatNumber } from '../../../utils/format'
  */
 export function MonthlyCard({ id, wide, title, period, state, data, onRetry, onDrill, actions, pickerLabel, children }) {
   const select = onDrill && data ? (s, i) => s >= 0 && i >= 0 && data.series[s].data[i] > 0 && onDrill(data.drillOf(data.series[s].id, i)) : undefined
+  // an answer without a single month: the card says so instead of drawing an empty chart (17.12.2026)
+  const noMonths = state === 'SUCCESS' && data?.months.length === 0
   return (
     <div className={`flex min-w-0 flex-col gap-3${wide ? ' xl:col-span-2' : ''}`}>
       <ChartCard
         id={`lifecycle-${id}`}
         title={title}
         period={period}
-        state={state}
-        unavailableMessage="Seçilmiş parametrlər üzrə hesablama mümkün deyil"
+        state={noMonths ? 'UNAVAILABLE' : state}
+        unavailableMessage={noMonths ? MESSAGES.noDataInRange : 'Seçilmiş parametrlər üzrə hesablama mümkün deyil'}
         table={data?.table}
         onRetry={onRetry}
         actions={actions}

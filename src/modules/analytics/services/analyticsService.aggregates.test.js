@@ -14,16 +14,23 @@ const makeService = () => {
 }
 
 describe('Dashboard aggregate methods (DEMO)', () => {
-  it('status distribution equals the snapshot rows and the *_active / *_total metrics', async () => {
+  it('status distribution = the Ümumi panel cards (same units: Premium / İmtahan users, no deleted vehicles)', async () => {
     const svc = makeService()
     const date = '2026-11-30'
-    const dist = await svc.getSubscriptionStatusDistribution({ dataset: 'demo', date, service: 'PREMIUM' })
-    expect(dist.availability).toBe('SUCCESS')
-    const metrics = await svc.getDailyMetrics({ dataset: 'demo', from: date, to: date, metricKeys: ['premium_active', 'premium_total'] })
-    const val = (k) => metrics.data.find((m) => m.metricKey === k)?.value
-    const total = Object.values(dist.data ?? {}).reduce((a, b) => a + (b ?? 0), 0)
-    expect(dist.data?.ACTIVE ?? 0).toBe(val('premium_active'))
-    expect(total).toBe(val('premium_total'))
+    for (const [service, p] of [['PREMIUM', 'premium'], ['EXAM', 'exam'], ['LICENSES', 'licenses'], ['VEHICLES', 'vehicles']]) {
+      const dist = await svc.getSubscriptionStatusDistribution({ dataset: 'demo', date, service })
+      expect(dist.availability, service).toBe('SUCCESS')
+      const keys = ['active', 'no_balance', 'inactive', 'total'].map((k) => p + '_' + k)
+      const metrics = await svc.getDailyMetrics({ dataset: 'demo', from: date, to: date, metricKeys: keys })
+      const val = (k) => metrics.data.find((m) => m.metricKey === p + '_' + k)?.value ?? 0
+      const d = dist.data ?? {}
+      const total = Object.values(d).reduce((a, b) => a + (b ?? 0), 0)
+      expect(d.ACTIVE ?? 0, service).toBe(val('active'))
+      expect((d.NO_BALANCE ?? 0) + (d.PENDING ?? 0), service).toBe(val('no_balance')) // Gözləmədə = Balans yoxdur
+      // Avtomobillər: the distribution = the base (Ümumi); Silinən (vehicles_inactive) is outside it
+      expect((d.INACTIVE ?? 0) + (d.CANCELLED ?? 0), service).toBe(service === 'VEHICLES' ? 0 : val('inactive'))
+      expect(total, service).toBe(val('total'))
+    }
   })
 
   it('event series equals activated/deactivated subscription events per day', async () => {

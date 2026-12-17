@@ -86,7 +86,7 @@ export function LifecycleDrawer({ drill, onClose }) {
       const bytes = await writeTableXlsx(
         {
           sheetName: 'Abunəlik analitikası',
-          columns: exportColumns.map((c) => ({ header: c.header, width: c.width })),
+          columns: exportColumns.map((c) => ({ header: c.header, width: c.width, type: c.type })),
           rows: all.data.rows.map((r) => exportColumns.map((c) => c.value(r) ?? '')),
         },
         lifecycleExportInfo({ query, drill, search: request.search, rowCount: all.data.rows.length, exportedAt: now() }),
@@ -101,7 +101,7 @@ export function LifecycleDrawer({ drill, onClose }) {
 
   if (opened) {
     return (
-      <Modal title={bySubscription ? `${opened.subscriptionDisplay} · İstifadəçi ${opened.userId}` : `İstifadəçi ${opened.userId}`} onClose={onClose} placement="right" size="xl">
+      <Modal title={bySubscription ? `${opened.subscriptionDisplay} · İstifadəçi ${opened.userId}` : `İstifadəçi ${opened.userId}`} onClose={() => setOpened(null)} placement="right" size="xl">
         <button type="button" className={`${toolbarBtn} mb-4`} onClick={() => setOpened(null)}>
           <ArrowLeft size={16} aria-hidden="true" /> Siyahıya qayıt
         </button>
@@ -119,6 +119,8 @@ export function LifecycleDrawer({ drill, onClose }) {
       : []),
     { key: 'userId', header: 'User ID', sortKey: 'userId', nowrap: true, render: (r) => r.userId },
     { key: 'phone', header: 'Mobil', nowrap: true, render: (r) => r.phone },
+    // Premium / İmtahan rows are users: when they registered (every list, e.g. "Qeydiyyatdan keçən").
+    ...(bySubscription ? [] : [{ key: 'registered', header: texts.created, sortKey: 'registeredAt', nowrap: true, render: (r) => formatInstant(r.registeredAt) }]),
     { key: 'segment', header: 'Seqment', nowrap: true, render: (r) => texts.segments[r.lifecycleSegment] },
     { key: 'periods', header: 'Dövr sayı', sortKey: 'observedPeriodCount', align: 'right', render: (r) => countOrDash(r.subscriptionPeriodCount) },
     { key: 'first', header: 'İlk aktivləşmə', sortKey: 'firstActivatedAt', nowrap: true, render: (r) => formatInstant(r.firstActivatedAt) },
@@ -151,6 +153,7 @@ export function LifecycleDrawer({ drill, onClose }) {
           rows={result.data.rows}
           rowKey={(r) => r.rowId}
           sort={sort}
+          scrollKey={`${JSON.stringify(request)}|${page}|${pageSize}`}
           onSort={(key) => {
             setSort((s) => (s.by === key ? { by: key, order: s.order === 'asc' ? 'desc' : 'asc' } : { by: key, order: DATE_SORT_KEYS.includes(key) ? 'desc' : 'asc' }))
             setPage(1)
@@ -190,7 +193,7 @@ export function LifecycleDrawer({ drill, onClose }) {
           <TextFilter
             label={bySubscription ? 'Axtarış (User ID, mobil və ya nömrə)' : 'Axtarış (User ID və ya mobil)'}
             value={search}
-            placeholder={bySubscription ? '100003 / 994501234567 / 77-RB' : 'U00012 / 994501234567'}
+            placeholder={bySubscription ? '100003 / 0501234567 / 77-RB' : '100010 / 0501234567'}
             width="w-[240px]"
             onChange={(v) => {
               setSearch(v)

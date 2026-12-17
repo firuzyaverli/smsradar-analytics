@@ -1,6 +1,5 @@
 import { DATASET_LABELS } from '../../registry/labels'
 import { isOneOf } from '../../registry/enums'
-import { lastDayBefore } from '../../utils/datePresets'
 import { formatDisplayDate, formatDisplayDateTime, formatDisplayRange } from '../../utils/dates'
 
 /** Initial detail export limit (spec §11–12); exceeding it asks for a narrower interval. */
@@ -14,15 +13,15 @@ export function paramsOf(f) {
 
 /** Human value of a dateRange filter for the export info sheet. */
 export function formatOpenRange(from, to) {
-  // "to" is exclusive — the text names the last included day.
-  const last = to ? lastDayBefore(to) : undefined
+  const last = to
   if (from && last) return formatDisplayRange(from, last)
   if (from) return `${formatDisplayDate(from)}-dən`
   return `${formatDisplayDate(last ?? '')}-dək`
 }
 
+/** No `from` = from the beginning: the name says only the end ("…_2026-12-17-dek"). */
 export function detailExportFileName(slug, dataset, from, to) {
-  return `smsradar-${slug}_${dataset}_${from}_${to}.xlsx`
+  return `smsradar-${slug}_${dataset}_${from ? `${from}_${to}` : `${to}-dek`}.xlsx`
 }
 
 /**
@@ -35,12 +34,12 @@ export function detailInfoRows(ctx
   return [
     ['Hesabat', ctx.title],
     ['Mənbə', DATASET_LABELS[ctx.dataset]],
-    ['Tarix intervalı', formatDisplayRange(ctx.from, ctx.to)],
+    ['Tarix intervalı', formatOpenRange(ctx.from, ctx.to)],
     ...ctx.filters.map(([k, v]) => [k, v]),
     ['Axtarış', ctx.sensitiveApplied ? 'Tətbiq edilib (axtarış dəyəri faylda saxlanmır)' : 'Yoxdur'],
     ['Sətir sayı', String(ctx.rowCount)],
     ['Export vaxtı', formatDisplayDateTime(ctx.exportedAt)],
-    ['Qeyd', 'Telefon nömrələri maskalanıb. Məbləğ və maliyyə məlumatı yoxdur.'],
+    ['Qeyd', 'Məbləğ və maliyyə məlumatı yoxdur.'],
   ]
 }
 

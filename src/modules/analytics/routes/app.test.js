@@ -26,12 +26,14 @@ describe('routes and layout', () => {
   })
 
   it.each([
-    ['/analytics/charges', 'Charge əməliyyatları'],
-    ['/analytics/vehicles', 'Avtomobillər'],
-  ])('%s still opens by URL but has no sidebar item', async (path, title) => {
+    ['/analytics/charges', 'Charge əməliyyatları', 'Charge analitikası'],
+    ['/analytics/vehicles', 'Avtomobillər', 'Abunəliklər'],
+  ])('%s still opens by URL, has no sidebar item of its own; its section is selected (14.12.2026)', async (path, title, section) => {
     renderApp({ path })
     expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument()
-    expect(screen.queryAllByRole('link', { current: 'page' })).toEqual([])
+    const current = screen.queryAllByRole('link', { current: 'page' })
+    expect(current.length).toBeGreaterThan(0)
+    expect(current.every((a) => a.textContent === section || a.getAttribute('aria-label') === section)).toBe(true)
     expect(screen.queryByRole('link', { name: title })).toBeNull()
   })
 
@@ -149,8 +151,8 @@ describe('date preset picker', () => {
     const { router } = renderApp({ path: '/analytics/dashboard' })
     await screen.findByRole('heading', { name: 'Ümumi panel' })
     pick('currentMonth')
-    // "to" is exclusive: the field holds 04.12 so 03.12 (today) is included
-    await waitFor(() => expect(search(router)).toBe('?from=2026-12-01&to=2026-12-04'))
+    // "to" = the last included day: today
+    await waitFor(() => expect(search(router)).toBe('?from=2026-12-01&to=2026-12-03'))
     expect(screen.getByLabelText('Tarix seçimi')).toHaveValue('currentMonth')
   })
 
@@ -205,22 +207,12 @@ describe('date preset picker', () => {
     expect(busy()).toBe(0)
   }, 30_000)
 
-  it('returning to a section restores its last filters from the first render (no load with the defaults)', async () => {
-    sessionStorage.setItem('smsradar-analytics:filters:subscriptions', 'service=PREMIUM&from=2026-11-01&to=2026-11-30')
-    const service = createTestService()
-    const calls = []
-    const original = service.getSubscriptionSummary.bind(service)
-    service.getSubscriptionSummary = (q) => {
-      calls.push(`${q.service} ${q.from}–${q.to}`)
-      return original(q)
-    }
-    const { router } = renderApp({ path: '/analytics/subscriptions', service })
+  it('a URL without parameters opens the standard view: nothing comes back from an earlier visit (user, 13.12.2026)', async () => {
+    const { router } = renderApp({ path: '/analytics/subscriptions?service=PREMIUM&page=3' })
     await screen.findByRole('tab', { name: 'Premium', selected: true })
-    await waitFor(() => expect(new URLSearchParams(search(router)).get('service')).toBe('PREMIUM'))
-    await waitFor(() => expect(calls.length).toBeGreaterThan(0))
-    // Only the restored tab and range were ever requested.
-    expect(new Set(calls).size).toBe(1)
-    expect(calls[0]).toMatch(/^PREMIUM 2026-11-01–/)
-    sessionStorage.clear()
+    await act(() => router.navigate('/analytics/dashboard'))
+    await act(() => router.navigate('/analytics/subscriptions'))
+    await screen.findByRole('tab', { name: 'Avtomobillər', selected: true })
+    expect(search(router)).toBe('')
   })
 })

@@ -1,5 +1,5 @@
 import { Download, Trash2 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Banner, ErrorState, LoadingSkeleton, Modal } from '../../components'
 import { downloadXlsx } from '../../excel/download'
 import { useServiceQuery } from '../../hooks/useServiceQuery'
@@ -9,7 +9,7 @@ import { DATASET_LABELS, LOG_COLUMN_LABELS } from '../../registry/labels'
 import { useAnalyticsService, useClock } from '../../services/ServiceContext'
 import { formatDisplayDate, formatDisplayDateTime, todayIn } from '../../utils/dates'
 import { formatNumber } from '../../utils/format'
-import { buildLogMatrix, hasActiveColumn } from '../logModel'
+import { buildLogMatrix, hasAllColumn, hasLogColumn } from '../logModel'
 import { writeLogXlsx } from '../logWorkbook'
 
 const btn =
@@ -17,6 +17,9 @@ const btn =
 
 /** Sub-column header colours of the user's sheet (Aktiv = blue, Hamısı = yellow). */
 const COLUMN_HEAD = { ACTIVE: 'bg-[#dbe8f6]', ALL: 'bg-[#fff2cc]' }
+
+/** A closed cell (the row has no such column): grey hatching. */
+const CLOSED_CELL = 'bg-[repeating-linear-gradient(135deg,#e5e7eb_0_4px,#f3f4f6_4px_8px)]'
 
 /**
  * Log sheet: fixed category rows (the template is always shown), per day Aktiv | Hamısı.
@@ -29,10 +32,20 @@ export function LogView({ dataset, refreshToken }) {
   const load = useMemo(() => () => service.listLogCells(dataset), [service, dataset])
   const { state, refresh } = useServiceQuery(load, refreshToken)
   const today = todayIn(now())
-  const matrix = useMemo(() => (state.status === 'success' ? buildLogMatrix(state.data, today) : null), [state, today])
+  // While reloading (e.g. the live minute changed) the previous sheet stays — no skeleton (bug 10).
+  const cells = state.status === 'success' ? state.data : state.previous
+  const matrix = useMemo(() => (cells ? buildLogMatrix(cells, today) : null), [cells, today])
+  // Days with cells Set from an older demo data version (kept, marked — user, 10.12.2026).
+  const staleDays = useMemo(() => [...new Set((cells ?? []).filter((c) => c.stale).map((c) => c.date))].sort(), [cells])
+  const staleText = staleDays.length ? `${staleDays.map(formatDisplayDate).join(', ')} tarixli boz yazılar köhnə dataya aiddir — o vaxtdan data yenilənib, indiki rəqəmlərlə uyğun gəlmir.` : null
   const [confirm, setConfirm] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+
+  // The sheet opens at its last day: the older days are to the left (BUG-16, 17.12.2026).
+  const openAtLastDay = useCallback((el) => {
+    if (el) el.scrollLeft = el.scrollWidth
+  }, [])
 
   const exportLog = async () => {
     if (!matrix) return
@@ -44,6 +57,7 @@ export function LogView({ dataset, refreshToken }) {
         ['Mənbə', DATASET_LABELS[dataset]],
         ['Export vaxtı', formatDisplayDateTime(now())],
         ['Qeyd', 'Hər xana Set edildiyi anda panelin filtrlənmiş nəticəsinin sayıdır.'],
+        ...(staleText ? [['Köhnə data', staleText]] : []),
       ])
       downloadXlsx(bytes, `smsradar-log_${dataset}_${today}.xlsx`)
     } catch {
@@ -88,9 +102,23 @@ export function LogView({ dataset, refreshToken }) {
           </button>
         )}
       </div>
+      <ul aria-label="Xanaların izahı" className="flex flex-wrap gap-x-5 gap-y-1 text-caption text-text-secondary">
+        <li>
+          <span aria-hidden="true">—</span> hələ Set edilməyib
+        </li>
+        <li className="inline-flex items-center gap-1.5">
+          <span aria-hidden="true" className={`inline-block h-3 w-5 rounded-sm border border-border ${CLOSED_CELL}`} /> bu sətir üçün tətbiq olunmur
+        </li>
+      </ul>
       {error && <Banner tone="error">{error}</Banner>}
+      {staleText && (
+        <Banner tone="warning">
+          <span data-stale-days={staleDays.join(',')}>{staleText} Lazım deyilsə, həmin günü sütun başlığındakı düymə ilə silə bilərsiniz.</span>
+        </Banner>
+      )}
 
       <div
+        ref={openAtLastDay}
         className="relative max-h-[calc(100dvh-320px)] min-h-[240px] overflow-auto rounded-[var(--radius-card)] border border-border bg-card"
         tabIndex={0}
         role="region"
@@ -161,11 +189,16 @@ export function LogView({ dataset, refreshToken }) {
                 {r.days.flatMap((day, i) =>
                   LOG_COLUMNS.map((c) => {
                     const cell = day[c]
-                    // Single-field rows have only Hamısı; their Aktiv cell is closed.
-                    if (c === 'ACTIVE' && !hasActiveColumn(r.category)) {
+                    // Single-field rows have one column only (Hamısı; "Premium + İmtahan aktiv": Aktiv); the other cell is closed.
+                    if (!hasLogColumn(r.category, c)) {
                       return (
-                        <td key={`${matrix.dates[i]}-${c}`} data-closed="" title="Bu sətir bir sahədir — yalnız Hamısı" className="border-b border-border px-3 text-right text-text-secondary/50">
-                          <span aria-hidden="true">—</span>
+                        <td
+                          key={`${matrix.dates[i]}-${c}`}
+                          data-closed=""
+                          title={hasAllColumn(r.category) ? 'Bu sətir bir sahədir — yalnız Hamısı' : 'Bu sətir yalnız aktivləri sayır — yalnız Aktiv'}
+                          className={`cursor-not-allowed border-b border-border px-3 ${CLOSED_CELL} ${c === 'ALL' ? 'border-r' : ''}`}
+                        >
+                          {/* hatched, no "—": a dash is an open cell that is not Set yet (17.12.2026) */}
                           <span className="sr-only">Tətbiq olunmur</span>
                         </td>
                       )
@@ -173,10 +206,20 @@ export function LogView({ dataset, refreshToken }) {
                     return (
                       <td
                         key={`${matrix.dates[i]}-${c}`}
-                        title={cell ? `${cell.filters} · Set: ${formatDisplayDateTime(cell.savedAt)}` : undefined}
-                        className={`border-b border-border px-3 text-right tabular-nums ${c === 'ALL' ? 'border-r' : ''}`}
+                        title={cell ? `${cell.stale ? 'Köhnə data — indiki rəqəmlərlə uyğun gəlmir · ' : ''}${cell.filters} · Set: ${formatDisplayDateTime(cell.savedAt)}` : undefined}
+                        data-stale={cell?.stale ? '' : undefined}
+                        className={`border-b border-border px-3 text-right tabular-nums ${c === 'ALL' ? 'border-r' : ''} ${cell?.stale ? 'italic text-text-secondary/70' : ''}`}
                       >
-                        {cell ? formatNumber(cell.value) : ''}
+                        {/* an empty cell (not Set yet) reads "—" (user, 12.12.2026) */}
+                        {cell ? (
+                          formatNumber(cell.value)
+                        ) : (
+                          <span data-empty="" className="text-text-secondary/50">
+                            <span aria-hidden="true">—</span>
+                            <span className="sr-only">Boşdur</span>
+                          </span>
+                        )}
+                        {cell?.stale && <span className="sr-only"> (köhnə data)</span>}
                       </td>
                     )
                   }),

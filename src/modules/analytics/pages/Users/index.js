@@ -2,10 +2,12 @@ import { ListPlus } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { Banner } from '../../components'
 import { useUrlFilters } from '../../hooks/useUrlFilters'
-import { AUTO_REPORT_PACKAGES, CARD_FILTERS, LOTTERY_FILTERS, SERVICE_FILTERS, USER_ACCOUNT_STATUSES } from '../../registry/enums'
+import { AUTO_REPORT_FILTERS, AUTO_REPORT_PACKAGES, CARD_FILTERS, LOTTERY_FILTERS, SERVICE_FILTERS, USER_ACCOUNT_STATUSES, VEHICLE_SERVICE_FILTERS } from '../../registry/enums'
 import {
+  AUTO_REPORT_FILTER_LABELS,
   AUTO_REPORT_PACKAGE_LABELS,
   CARD_FILTER_LABELS,
+  deletedLabelOf,
   LOG_CATEGORY_LABELS,
   LOG_COLUMN_LABELS,
   LOTTERY_FILTER_LABELS,
@@ -16,8 +18,7 @@ import {
 import { useAnalyticsService, useClock } from '../../services/ServiceContext'
 import { USER_SORT_KEYS } from '../../services/types'
 import { formatNumber } from '../../utils/format'
-import { lastDayBefore } from '../../utils/datePresets'
-import { formatDisplayDate, formatDisplayDateTime, todayIn } from '../../utils/dates'
+import { formatDisplayDate, todayIn } from '../../utils/dates'
 import { DetailList } from '../detail'
 import { asEnum, optionsOf } from '../detail/detailModel'
 import { DateTime } from '../detail/format'
@@ -31,17 +32,22 @@ import { logTargetProblem, setFiltersLabel, suggestLogTarget } from './setTarget
  * Ümumi statistika (formerly İstifadəçilər): one row per user, every figure on the list's last
  * day — subscription statuses from the same daily snapshot as the totals, so with no other
  * filter a Set equals the day's statistics. Fields follow the general admin's users table. Şifrə and Əmr are left out on
- * purpose (read-only analytics, no credentials); the phone stays masked (spec §9).
+ * purpose (read-only analytics, no credentials). The phone is the full number, digits only, like
+ * Abunəliklər and the analytics (bug 8, 10.12.2026).
  * Qeydiyyat tarixi has its own from/to (either may be empty) instead of the header range.
  */
+/** Full phone shown as digits only: 994501234567. */
+const phoneDigits = (phone) => (phone ?? '').replace(/\D/g, '')
+
 const FIELDS = [
   { kind: 'dateRange', fromParam: 'regFrom', toParam: 'regTo', label: 'Qeydiyyat tarixi' },
-  { kind: 'select', param: 'vehicles', label: 'Avtomobillər', options: optionsOf(SERVICE_FILTERS, SERVICE_FILTER_LABELS) },
-  { kind: 'select', param: 'licenses', label: 'Sürücülük vəsiqələri', options: optionsOf(SERVICE_FILTERS, SERVICE_FILTER_LABELS) },
+  { kind: 'select', param: 'vehicles', label: 'Avtomobillər', options: optionsOf(VEHICLE_SERVICE_FILTERS, SERVICE_FILTER_LABELS) },
+  // Vəsiqələr: a deactivated subscription is deleted — "Silinən" like everywhere (user, 14.12.2026)
+  { kind: 'select', param: 'licenses', label: 'Sürücülük vəsiqələri', options: optionsOf(SERVICE_FILTERS, { ...SERVICE_FILTER_LABELS, DEACTIVATED: deletedLabelOf('LICENSES') }) },
   { kind: 'select', param: 'exam', label: 'İmtahan', options: optionsOf(SERVICE_FILTERS, SERVICE_FILTER_LABELS) },
   { kind: 'select', param: 'premium', label: 'Premium', options: optionsOf(SERVICE_FILTERS, SERVICE_FILTER_LABELS) },
   { kind: 'select', param: 'card', label: 'Kart', options: optionsOf(CARD_FILTERS, CARD_FILTER_LABELS) },
-  { kind: 'select', param: 'report', label: 'Avto hesabat', options: optionsOf(AUTO_REPORT_PACKAGES, AUTO_REPORT_PACKAGE_LABELS) },
+  { kind: 'select', param: 'report', label: 'Avto hesabat', options: optionsOf(AUTO_REPORT_FILTERS, AUTO_REPORT_FILTER_LABELS) },
   { kind: 'select', param: 'lottery', label: 'Loto şansları', options: optionsOf(LOTTERY_FILTERS, LOTTERY_FILTER_LABELS) },
   { kind: 'select', param: 'status', label: 'Status', options: optionsOf(USER_ACCOUNT_STATUSES, USER_ACCOUNT_STATUS_LABELS) },
 ]
@@ -51,8 +57,8 @@ const SERVICE_HEADERS = { VEHICLES: 'Avtomobillər', LICENSES: 'Sürücülük v�
 const COLUMNS = [
   { key: 'userId', header: 'User ID', sortKey: 'userId', nowrap: true, render: (u) => u.userId },
   { key: 'registeredAt', header: 'Qeydiyyat tarixi', sortKey: 'registeredAt', nowrap: true, render: (u) => <DateTime iso={u.registeredAt} /> },
-  { key: 'phone', header: 'Nömrə', nowrap: true, render: (u) => u.maskedPhone },
-  ...(['VEHICLES', 'LICENSES', 'EXAM', 'PREMIUM']).map((s) => ({ key: s, header: SERVICE_HEADERS[s], nowrap: true, render: (u) => <ServiceCell list={u.services[s]} /> })),
+  { key: 'phone', header: 'Nömrə', nowrap: true, render: (u) => phoneDigits(u.phone) },
+  ...(['VEHICLES', 'LICENSES', 'EXAM', 'PREMIUM']).map((s) => ({ key: s, header: SERVICE_HEADERS[s], nowrap: true, render: (u) => <ServiceCell list={u.services[s]} service={s} /> })),
   { key: 'card', header: 'Kart', nowrap: true, render: (u) => (u.hasCard ? 'Əlavə edilib' : '—') },
   // Reports bought up to the list's last day, per package.
   { key: 'report', header: 'Avto hesabat', nowrap: true, render: (u) => reportText(u) },
@@ -66,10 +72,10 @@ const EXPORT = {
   title: 'Ümumi statistika',
   slug: 'umumi-statistika',
   columns: [
-    { header: 'User ID', width: 12, value: (u) => u.userId },
-    { header: 'Qeydiyyat tarixi', width: 20, value: (u) => formatDisplayDateTime(u.registeredAt) },
-    { header: 'Nömrə (maskalanmış)', width: 20, value: (u) => u.maskedPhone },
-    ...(['VEHICLES', 'LICENSES', 'EXAM', 'PREMIUM']).map((s) => ({ header: SERVICE_HEADERS[s], width: 20, value: (u) => statusesText(u.services[s]) ?? '—' })),
+    { header: 'User ID', width: 12, type: 'id', value: (u) => u.userId },
+    { header: 'Qeydiyyat tarixi', width: 20, type: 'datetime', value: (u) => u.registeredAt },
+    { header: 'Nömrə', width: 16, value: (u) => phoneDigits(u.phone) },
+    ...(['VEHICLES', 'LICENSES', 'EXAM', 'PREMIUM']).map((s) => ({ header: SERVICE_HEADERS[s], width: 20, value: (u) => statusesText(u.services[s], s) ?? '—' })),
     { header: 'Kart', width: 12, value: (u) => (u.hasCard ? 'Əlavə edilib' : '—') },
     { header: 'Avto hesabat', width: 18, value: (u) => reportText(u) },
     { header: 'Loto şansları', width: 14, value: (u) => u.lotteryChances },
@@ -128,8 +134,9 @@ function UsersContent(ctx) {
   // empty "to" = today. The Set column is this "to".
   const today = todayIn(now())
   const listCtx = useMemo(
-    // regTo is exclusive like the header "to": 01.12 → registered up to 30.11.
-    () => ({ ...ctx, range: { from: filters.regFrom ?? REGISTRATION_EPOCH, to: filters.regTo ? lastDayBefore(filters.regTo) : today } }),
+    // openStart: no start was chosen → the Excel file does not name the made-up one
+    // regTo = the last included registration day, like the header "to"
+    () => ({ ...ctx, range: { from: filters.regFrom ?? REGISTRATION_EPOCH, to: filters.regTo ?? today, openStart: !filters.regFrom } }),
     [ctx, filters.regFrom, filters.regTo, today],
   )
 
@@ -145,12 +152,12 @@ function UsersContent(ctx) {
         sortOrder: r.sortOrder,
         search: r.search,
         services: {
-          VEHICLES: asEnum(SERVICE_FILTERS, r.params.vehicles),
+          VEHICLES: asEnum(VEHICLE_SERVICE_FILTERS, r.params.vehicles),
           LICENSES: asEnum(SERVICE_FILTERS, r.params.licenses),
           EXAM: asEnum(SERVICE_FILTERS, r.params.exam),
           PREMIUM: asEnum(SERVICE_FILTERS, r.params.premium),
         },
-        autoReport: asEnum(AUTO_REPORT_PACKAGES, r.params.report),
+        autoReport: asEnum(AUTO_REPORT_FILTERS, r.params.report),
         card: asEnum(CARD_FILTERS, r.params.card),
         lottery: asEnum(LOTTERY_FILTERS, r.params.lottery),
         accountStatus: asEnum(USER_ACCOUNT_STATUSES, r.params.status),
@@ -159,7 +166,7 @@ function UsersContent(ctx) {
   )
 
   // Set counts the whole filtered list (all pages), not just the visible one.
-  // Service rows count subscriptions (like the daily totals), "Shans sayı" the chances,
+  // Service rows count subscriptions (like the daily totals), "Loto şansları" the chances,
   // Avto hesabat the sold reports, the other rows users.
   const setTarget = setRequest ? suggestLogTarget(setRequest.params) : null
   // Keyed by the category string: setTarget is a new object on every render.

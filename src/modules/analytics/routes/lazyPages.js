@@ -29,6 +29,8 @@ export const SubscriptionsPage = lazyPage('analytics.view_details', () => import
 export const SubscriptionAnalyticsPage = lazyPage('analytics.view', () =>
   import('../pages/SubscriptionAnalytics').then((m) => m.SubscriptionAnalyticsPage),
 )
+export const EventsPage = lazyPage('analytics.view_details', () => import('../pages/Events').then((m) => m.EventsPage))
+export const ChargeAnalyticsPage = lazyPage('analytics.view', () => import('../pages/ChargeAnalytics').then((m) => m.ChargeAnalyticsPage))
 export const ChargesPage = lazyPage('analytics.view_details', () => import('../pages/Charges').then((m) => m.ChargesPage))
 
 /** Downloads the chunks of the sections the user may open (and the chart library) in the background. Failures are ignored: the route retries on open. */

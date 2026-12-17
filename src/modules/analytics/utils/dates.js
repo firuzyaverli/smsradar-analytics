@@ -112,8 +112,25 @@ function zonedParts(instant, timeZone) {
  */
 const BUCKET_MS = 15 * 60_000
 const offsetCache = new Map()
+// Per UTC day: the offset when it is the same at the day's start and the next day's start (no
+// transition that day — almost every day), else null → the 15-minute buckets. Far fewer Intl calls.
+const dayOffsetCache = new Map()
 
 function offsetMs(instant, timeZone) {
+  const day = Math.floor(instant / DAY_MS)
+  let zoneDays = dayOffsetCache.get(timeZone)
+  if (!zoneDays) dayOffsetCache.set(timeZone, (zoneDays = new Map()))
+  let dayOffset = zoneDays.get(day)
+  if (dayOffset === undefined) {
+    const a = bucketOffsetMs(day * DAY_MS, timeZone)
+    dayOffset = a === bucketOffsetMs((day + 1) * DAY_MS, timeZone) ? a : null
+    if (zoneDays.size > 100_000) zoneDays.clear()
+    zoneDays.set(day, dayOffset)
+  }
+  return dayOffset ?? bucketOffsetMs(instant, timeZone)
+}
+
+function bucketOffsetMs(instant, timeZone) {
   const bucket = Math.floor(instant / BUCKET_MS)
   let zone = offsetCache.get(timeZone)
   if (!zone) offsetCache.set(timeZone, (zone = new Map()))
@@ -128,7 +145,40 @@ function offsetMs(instant, timeZone) {
   return offset
 }
 
+/** Digits of `s` at [from, from + length) as a number; NaN when one is not a digit. */
+function digitsAt(s, from, length) {
+  let v = 0
+  for (let i = from; i < from + length; i++) {
+    const c = s.charCodeAt(i) - 48
+    if (c < 0 || c > 9) return NaN
+    v = v * 10 + c
+  }
+  return v
+}
+
+/**
+ * 'YYYY-MM-DDTHH:mm:ss.sssZ' (toISOString — every instant of the base) read without the generic
+ * Date parser: the base has hundreds of thousands of them. Anything else (or out of range) → null.
+ */
+function isoUtcMs(s) {
+  if (s.length !== 24 || s[10] !== 'T' || s[23] !== 'Z' || s[4] !== '-' || s[7] !== '-' || s[13] !== ':' || s[16] !== ':' || s[19] !== '.') return null
+  const y = digitsAt(s, 0, 4)
+  const mo = digitsAt(s, 5, 2)
+  const d = digitsAt(s, 8, 2)
+  const h = digitsAt(s, 11, 2)
+  const mi = digitsAt(s, 14, 2)
+  const se = digitsAt(s, 17, 2)
+  const ms = digitsAt(s, 20, 3)
+  if (!(y >= 0 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && h <= 23 && mi <= 59 && se <= 59 && ms >= 0)) return null
+  const out = Date.UTC(y, mo - 1, d, h, mi, se, ms)
+  return d > 28 && new Date(out).getUTCDate() !== d ? null : out
+}
+
 function toMs(instant) {
+  if (typeof instant === 'string') {
+    const fast = isoUtcMs(instant)
+    if (fast !== null) return fast
+  }
   const ms = new Date(instant).getTime()
   if (Number.isNaN(ms)) throw new RangeError(`Invalid instant: ${String(instant)}`)
   return ms
@@ -159,6 +209,12 @@ export function dayBoundsUtc(date, timeZone = BUSINESS_TIME_ZONE) {
   return { start: zonedTimeToUtc(date, 0, timeZone), end: zonedTimeToUtc(addDays(date, 1), 0, timeZone) }
 }
 
+/** The wall-clock time of an instant in the time zone, as if it were UTC (whole seconds, ms) — Excel dates have no zone. */
+export function wallClockMs(instant, timeZone = BUSINESS_TIME_ZONE) {
+  const ms = toMs(instant)
+  return Math.floor((ms + offsetMs(ms, timeZone)) / 1000) * 1000
+}
+
 /** `YYYY-MM-DD` → `DD.MM.YYYY`. */
 export function formatDisplayDate(date) {
   const [y, m, d] = date.split('-')
@@ -169,6 +225,25 @@ export function formatDisplayDate(date) {
 export function formatDisplayDateTime(instant, timeZone = BUSINESS_TIME_ZONE) {
   const p = zonedParts(new Date(instant), timeZone)
   return `${p.day}.${p.month}.${p.year} ${p.hour}:${p.minute}:${p.second}`
+}
+
+/**
+ * The live app's moment label (user, 10.12.2026): data of today is as of the current minute, so
+ * the page says when — `DD.MM.YYYY HH:mm` — when `generatedAt` falls on `date`; else null.
+ */
+export function liveMomentLabel(date, generatedAt, live) {
+  if (!live || !generatedAt || calendarDateOf(new Date(generatedAt)) !== date) return null
+  return formatDisplayDateTime(generatedAt).slice(0, 16)
+}
+
+/**
+ * The as-of date for an export's Info sheet: today = the moment of the export (the data are live,
+ * "günün sonu" would be a time still to come — bug 16); a past day = its end.
+ */
+export function asOfExportText(asOf, exportedAt) {
+  return calendarDateOf(new Date(exportedAt)) === asOf
+    ? `${formatDisplayDateTime(exportedAt).slice(0, 16)} (indiki an, Bakı vaxtı)`
+    : `${formatDisplayDate(asOf)} (günün sonu, Bakı vaxtı)`
 }
 
 export function formatDisplayRange(from, to) {

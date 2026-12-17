@@ -1,5 +1,5 @@
 import { Download } from 'lucide-react'
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Banner,
   DataTable,
@@ -20,9 +20,9 @@ import { useServiceQuery } from '../../../hooks/useServiceQuery'
 import { useUrlFilters } from '../../../hooks/useUrlFilters'
 import { usePermission } from '../../../permissions'
 import { MESSAGES } from '../../../registry/labels'
-import { looksLikeFullPhone } from '../../../services/detailQueries'
 import { useClock } from '../../../services/ServiceContext'
-import { addDays } from '../../../utils/dates'
+import { useDatePair } from '../../../components/DateRangeFilter/useDatePair'
+import { todayIn } from '../../../utils/dates'
 import { formatNumber } from '../../../utils/format'
 import { pageCount } from '../../../utils/pagination'
 import { DEFAULT_PAGE_SIZE } from '../../../utils/urlFilters'
@@ -42,7 +42,6 @@ export function DetailList(props) {
   const { filters, setFilters } = useUrlFilters(pageId)
   const canExport = usePermission('analytics.export')
   const now = useClock()
-  const hintId = useId()
 
   // ---- Sensitive inputs: component state only (spec §9) ----
   const [search, setSearch] = useState('')
@@ -98,18 +97,29 @@ export function DetailList(props) {
   }, [total, pageNo, pageSize, setFilters])
 
   const [exportState, setExportState] = useState({ status: 'idle' })
+  // Date filters with an invalid date: param → message, shown under all the filters so none of them
+  // moves (17.12.2026). Bumping the key remounts the date fields = drops what was typed in them.
+  const [dateErrors, setDateErrors] = useState({})
+  const [dateFieldsKey, setDateFieldsKey] = useState(0)
+  const dateError = Object.values(dateErrors).find(Boolean) ?? null
+  const toolbarError = ctx.rangeError ?? dateError
 
   const structuredActive = fields.some((f) => paramsOf(f).some((p) => params[p] !== undefined))
   const sensitiveActive = search.trim() !== '' || Object.values(sensitive).some((v) => v && v.trim() !== '')
   const resetFilters = () => {
     setSearch('')
     setSensitive({})
+    setDateErrors({})
+    setDateFieldsKey((k) => k + 1)
+    if (!structuredActive) {
+      resetPage()
+      return
+    }
     const patch = {}
     for (const f of fields) for (const p of paramsOf(f)) patch[p] = undefined
-    setFilters(Object.keys(patch).length ? patch : { page: undefined }, { replace: false })
+    setFilters(patch, { replace: false })
   }
 
-  const fullPhone = looksLikeFullPhone(search) || looksLikeFullPhone(sensitive.phone ?? '')
 
   const runExport = async () => {
     setExportState({ status: 'running', progress: 0 })
@@ -119,17 +129,18 @@ export function DetailList(props) {
         setExportState({ status: 'limit', total: all.data.total })
         return
       }
+      const exportFrom = range.openStart ? undefined : range.from
       const structured = [...(props.fixedInfo ?? []), ...describeFilters(fields, params)]
       const bytes = await writeTableXlsx(
         {
           sheetName: exportSpec.title,
-          columns: exportSpec.columns.map((c) => ({ header: c.header, ...(c.width ? { width: c.width } : {}) })),
+          columns: exportSpec.columns.map((c) => ({ header: c.header, width: c.width, type: c.type })),
           rows: all.data.rows.map((r) => exportSpec.columns.map((c) => c.value(r))),
         },
         detailInfoRows({
           title: exportSpec.title,
           dataset,
-          from: range.from,
+          from: exportFrom,
           to: range.to,
           filters: structured,
           sensitiveApplied: request.search !== undefined || Object.values(request.sensitive).some(Boolean),
@@ -138,7 +149,7 @@ export function DetailList(props) {
         }),
         (progress) => setExportState({ status: 'running', progress }),
       )
-      downloadXlsx(bytes, detailExportFileName(exportSpec.slug, dataset, range.from, range.to))
+      downloadXlsx(bytes, detailExportFileName(exportSpec.slug, dataset, exportFrom, range.to))
       setExportState({ status: 'idle' })
     } catch {
       setExportState({ status: 'error' })
@@ -179,6 +190,7 @@ export function DetailList(props) {
           rows={result.data.rows}
           rowKey={props.rowKey}
           sort={sort}
+          scrollKey={JSON.stringify(request)}
           onSort={(key) => {
             const next = nextSort(sort, key, props.dateSortKeys)
             const isDefault = next.by === defaultSort && next.order === 'desc'
@@ -216,7 +228,6 @@ export function DetailList(props) {
             value={search}
             placeholder={props.searchPlaceholder}
             width="w-[220px]"
-            describedBy={fullPhone ? hintId : undefined}
             onChange={(v) => {
               setSearch(v)
               resetPage()
@@ -236,33 +247,16 @@ export function DetailList(props) {
             )
           }
           if (f.kind === 'dateRange') {
-            const from = params[f.fromParam]
-            const to = params[f.toParam]
             return (
-              <fieldset key={f.fromParam} className="flex min-w-0 flex-col gap-1">
-                <legend className="mb-1 text-caption text-text-secondary">{f.label}</legend>
-                <div className="flex items-center gap-1">
-                  <DateInput
-                    label={`${f.label} — başlanğıc`}
-                    value={from ?? null}
-                    max={to ? addDays(to, -1) : undefined}
-                    fallback={to ?? range.to}
-                    onChange={(d) => setFilters({ [f.fromParam]: d })}
-                    onClear={() => setFilters({ [f.fromParam]: undefined })}
-                  />
-                  <span aria-hidden="true" className="text-text-secondary">
-                    –
-                  </span>
-                  <DateInput
-                    label={`${f.label} — son`}
-                    value={to ?? null}
-                    min={from ? addDays(from, 1) : undefined}
-                    fallback={from ?? range.to}
-                    onChange={(d) => setFilters({ [f.toParam]: d })}
-                    onClear={() => setFilters({ [f.toParam]: undefined })}
-                  />
-                </div>
-              </fieldset>
+              <DateRangeField
+                key={`${f.fromParam}-${dateFieldsKey}`}
+                field={f}
+                params={params}
+                today={todayIn(now())}
+                fallback={range.to}
+                setFilters={setFilters}
+                onError={(m) => setDateErrors((e) => ((e[f.fromParam] ?? null) === m ? e : { ...e, [f.fromParam]: m }))}
+              />
             )
           }
           if (f.kind === 'id') {
@@ -272,6 +266,7 @@ export function DetailList(props) {
                 label={f.label}
                 value={params[f.param]}
                 placeholder={f.placeholder}
+                numeric={f.numeric}
                 onCommit={(v) => setFilters({ [f.param]: v }, { replace: true })}
               />
             )
@@ -282,7 +277,6 @@ export function DetailList(props) {
               label={f.label}
               value={sensitive[f.name] ?? ''}
               placeholder={f.placeholder}
-              describedBy={f.name === 'phone' && fullPhone ? hintId : undefined}
               onChange={(v) => {
                 setSensitive((s) => ({ ...s, [f.name]: v }))
                 resetPage()
@@ -290,7 +284,7 @@ export function DetailList(props) {
             />
           )
         })}
-        {(structuredActive || sensitiveActive) && (
+        {(structuredActive || sensitiveActive || dateError) && (
           <button type="button" className="h-10 px-2 text-body text-primary hover:underline" onClick={resetFilters}>
             Filtrləri sıfırla
           </button>
@@ -306,13 +300,14 @@ export function DetailList(props) {
             )}
           </div>
         )}
+        {toolbarError && (
+          <p role="alert" className="basis-full text-caption text-error-text" data-range-error>
+            {toolbarError}
+          </p>
+        )}
       </div>
+      {props.note && <p className="-mt-2 text-caption text-text-secondary" data-list-note>{props.note}</p>}
 
-      {fullPhone && (
-        <p id={hintId} className="text-caption text-text-secondary">
-          Telefon yalnız görünən rəqəmlərlə axtarılır (məs. 050 və ya son 2 rəqəm). Tam nömrə ilə axtarış yalnız səlahiyyətli backend vasitəsilə mümkündür.
-        </p>
-      )}
       {exporting && (
         <div className="flex items-center gap-3">
           <progress
@@ -335,5 +330,52 @@ export function DetailList(props) {
       {body}
 
     </>
+  )
+}
+
+/**
+ * A from/to date filter of a list (e.g. Qeydiyyat tarixi): the two dates are checked as a pair after
+ * either changes, and none is after today (user, 14.12.2026) — the fields show what is applied, or
+ * an error (shown by the list under all its filters) says the list still uses the old range.
+ */
+function DateRangeField({ field: f, params, today, fallback, setFilters, onError }) {
+  const pair = useDatePair({ from: params[f.fromParam], to: params[f.toParam] }, (next) => setFilters({ [f.fromParam]: next.from, [f.toParam]: next.to }))
+  const [errors, setErrors] = useState({ from: null, to: null })
+  const error = errors.from ?? errors.to ?? pair.error
+  const errorRef = useRef(onError)
+  useEffect(() => {
+    errorRef.current = onError
+  })
+  useEffect(() => {
+    errorRef.current(error ? `${f.label}: ${error}. Siyahı dəyişməyib.` : null)
+  }, [error, f.label])
+  const { from, to } = pair.shown
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-1">
+      <legend className="mb-1 text-caption text-text-secondary">{f.label}</legend>
+      <div className="flex items-center gap-1">
+        <DateInput
+          label={`${f.label} — başlanğıc`}
+          value={from ?? null}
+          max={today}
+          fallback={to ?? fallback}
+          onChange={(d) => pair.set('from', d)}
+          onClear={() => pair.set('from', undefined)}
+          onInvalid={(m) => setErrors((e) => (e.from === m ? e : { ...e, from: m }))}
+        />
+        <span aria-hidden="true" className="text-text-secondary">
+          –
+        </span>
+        <DateInput
+          label={`${f.label} — son`}
+          value={to ?? null}
+          max={today}
+          fallback={from ?? fallback}
+          onChange={(d) => pair.set('to', d)}
+          onClear={() => pair.set('to', undefined)}
+          onInvalid={(m) => setErrors((e) => (e.to === m ? e : { ...e, to: m }))}
+        />
+      </div>
+    </fieldset>
   )
 }

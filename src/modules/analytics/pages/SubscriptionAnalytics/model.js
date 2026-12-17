@@ -14,7 +14,7 @@ import {
 } from '../../registry/lifecycleMetrics'
 import { SERVICE_LABELS } from '../../registry/labels'
 import { monthLabel, monthlyChart, monthShortLabel } from '../../charts/monthly'
-import { formatDisplayDate, formatDisplayDateTime } from '../../utils/dates'
+import { asOfExportText, formatDisplayDate, formatDisplayDateTime } from '../../utils/dates'
 import { formatNumber, formatSigned } from '../../utils/format'
 
 /**
@@ -52,11 +52,8 @@ export function lifecycleQueryOf(filters) {
 }
 
 
-/** "12,3%" of a part (— when the base is 0). */
-export function formatShare(count, total) {
-  if (!total) return '—'
-  return `${((count / total) * 100).toFixed(1).replace('.', ',')}%`
-}
+/** "12,3%" of a part (— when the base is 0): the one formatter of utils/format. */
+export { formatShare } from '../../utils/format'
 
 /** Duration in days → "2 il 3 ay 5 gün" (1 ay = 30 gün, 1 il = 365 gün — the registry's units). */
 export function formatDuration(ms) {
@@ -91,7 +88,7 @@ export function modeLabelOf(chartId, mode) {
 const ACTIVE_END = { id: 'ACTIVE_END', name: 'Ay sonu aktiv', color: '#475569' }
 
 /** Ramp of a chart's ordered buckets: deactivation → red-orange, (re)activation → blue. */
-const FLOW_RAMP = { frequencyFlow: 'orange' }
+const FLOW_RAMP = { frequencyFlow: 'orange', registrationTenureFlow: 'blue', registrationTenureActiveFlow: 'blue' }
 const fixedColor = (id) => FLOW_COLORS[id] ?? END_REASON_COLORS[id]
 
 /** Colors of one group's categories: fixed ones (statuses, reasons) or the chart's ramp; unknown neutral. */
@@ -104,6 +101,13 @@ function flowColors(chartId, ids) {
 
 /** Charts whose tooltip / table end with the active users at the month's end. */
 const WITH_ACTIVE_END = ['monthlyFlow']
+
+/**
+ * Aylıq hərəkət: deleted (Avtomobillər / Vəsiqələr) or deactivated (Premium / İmtahan) while not
+ * Aktiv — not a "Deaktiv olan"; with it the month adds up to Abunəliklər "Silinən" / "Deaktiv edən".
+ */
+export const deletedNotActiveLabel = (texts) => (texts.unit === 'SUBSCRIPTION' ? 'Balans yoxdur ikən silinən' : 'Balans yoxdur ikən deaktiv edən')
+const DELETED_NOT_ACTIVE_COLOR = '#94a3b8'
 
 /**
  * A month-flow chart (getChartTrend): per month one column per group (Qeydiyyatdan keçən /
@@ -141,6 +145,16 @@ export function chartTrendData(chartId, months, texts = lifecycleTextsOf('PREMIU
               ['Aktivlərdə dəyişmə', formatSigned(months[i].activeEnd - months[i].activeStart)],
             ],
           },
+          ...(months[i].deletedNotActive === undefined
+            ? []
+            : [
+                {
+                  color: DELETED_NOT_ACTIVE_COLOR,
+                  name: deletedNotActiveLabel(texts),
+                  value: formatNumber(months[i].deletedNotActive),
+                  columns: [[deletedNotActiveLabel(texts), formatNumber(months[i].deletedNotActive)]],
+                },
+              ]),
         ]
       : undefined,
     drillOf: (id, i) => (id === 'ACTIVE_END' ? { chartId: 'monthly', categoryId: 'ACTIVE_END', mode: ids[i] } : { chartId, categoryId: id, mode: ids[i] }),
@@ -162,30 +176,6 @@ export function drillTitleOf(drill) {
   return `${texts.chartTitles[drill.chartId] ?? chart?.title ?? drill.chartId} — ${group}${categoryLabel}`
 }
 
-/**
- * How a card relates to the others (the six cards overlap — they do not add up to the total):
- * three of them split the total, ever-used = active + former, the other two are subgroups.
- */
-export function cardRelationOf(cardId, cards, total, texts = lifecycleTextsOf('PREMIUM')) {
-  const v = (id) => cards[id]?.value
-  const share = (id, base) => `${formatShare(v(id), base)}`
-  const former = texts.segments.FORMER.charAt(0).toLocaleLowerCase('az') + texts.segments.FORMER.slice(1)
-  switch (cardId) {
-    case 'active':
-    case 'former':
-    case 'neverSubscribed':
-      return v(cardId) === null || v(cardId) === undefined ? null : `${texts.total.label}in ${share(cardId, total)}-i`
-    case 'everUsed':
-      return `= ${formatNumber(v('active'))} hazırda aktiv + ${formatNumber(v('former'))} ${former}`
-    case 'singlePeriodInactive':
-      return `${formatNumber(v('former'))} "${former}" içindən · ${share(cardId, v('former'))}`
-    case 'returningActive':
-      return `${formatNumber(v('active'))} "hazırda aktiv" içindən · ${share(cardId, v('active'))}`
-    default:
-      return null
-  }
-}
-
 /** Service filter of a drill-down (passed to getLifecycleUsers). */
 export function drillParams(drill) {
   if (drill.cardId) return { cardId: drill.cardId }
@@ -205,15 +195,15 @@ export function lifecycleExportColumns(service) {
   const subscription =
     texts.unit === 'SUBSCRIPTION'
       ? [
-          { header: 'Abunəlik ID', width: 12, value: (r) => r.subscriptionId },
+          { header: 'Abunəlik ID', width: 12, type: 'id', value: (r) => r.subscriptionId },
           { header: 'Abunəlik', width: 26, value: (r) => r.subscriptionDisplay },
         ]
       : []
   return [
     ...subscription,
-    { header: 'User ID', width: 12, value: (r) => r.userId },
+    { header: 'User ID', width: 12, type: 'id', value: (r) => r.userId },
     { header: 'Mobil', width: 16, value: (r) => r.phone },
-    { header: texts.created, width: 20, value: (r) => formatInstant(r.registeredAt) },
+    { header: texts.created, width: 20, type: 'datetime', value: (r) => r.registeredAt },
     { header: 'Seqment', width: 26, value: (r) => texts.segments[r.lifecycleSegment] },
     ...EXPORT_TAIL,
   ]
@@ -223,9 +213,9 @@ const EXPORT_TAIL = [
   { header: 'Çıxış statusu', width: 14, value: (r) => ACCESS_STATUS_LABELS[r.accessStatus] },
   { header: 'Ödəniş statusu', width: 20, value: (r) => BILLING_STATUS_LABELS[r.billingStatus] ?? r.billingStatus },
   { header: 'Dövr sayı', width: 10, value: (r) => r.subscriptionPeriodCount },
-  { header: 'İlk aktivləşmə', width: 20, value: (r) => formatInstant(r.firstActivatedAt) },
-  { header: 'Son aktivləşmə', width: 20, value: (r) => formatInstant(r.lastActivatedAt) },
-  { header: 'Son dayanma', width: 20, value: (r) => formatInstant(r.lastDeactivatedAt) },
+  { header: 'İlk aktivləşmə', width: 20, type: 'datetime', value: (r) => r.firstActivatedAt },
+  { header: 'Son aktivləşmə', width: 20, type: 'datetime', value: (r) => r.lastActivatedAt },
+  { header: 'Son dayanma', width: 20, type: 'datetime', value: (r) => r.lastDeactivatedAt },
   { header: 'Son dayanmanın səbəbi', width: 26, value: (r) => (r.lastDeactivationReason ? END_REASON_LABELS[r.lastDeactivationReason] : '') },
   { header: 'Cari dövr (gün)', width: 12, value: (r) => durationDays(r.currentActiveDurationMs) },
   { header: 'Ümumi aktiv müddət (gün)', width: 12, value: (r) => durationDays(r.totalActiveDurationMs) },
@@ -245,7 +235,7 @@ export function lifecycleExportInfo({ query, drill, search, rowCount, exportedAt
     ['Hesabat', `Abunəlik analitikası — ${drillTitleOf(drill)}`],
     ['Mənbə', `SMSRadar istifadəçi bazası (bütün panellərlə eyni; tarixçə ${formatDisplayDate(LIFECYCLE_AS_OF_MIN)} – ${formatDisplayDate(LIFECYCLE_AS_OF_MAX)})`],
     ['Xidmət', SERVICE_LABELS[query.service]],
-    ['Vəziyyət tarixi', `${formatDisplayDate(query.asOf)} (günün sonu, Bakı vaxtı)`],
+    ['Vəziyyət tarixi', asOfExportText(query.asOf, exportedAt)],
     ...(mode ? [['Hesablama rejimi', mode]] : []),
     ['Axtarış', search ? 'Tətbiq edilib' : 'Yoxdur'],
     ['Sətir sayı', String(rowCount)],

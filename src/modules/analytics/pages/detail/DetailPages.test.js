@@ -2,6 +2,9 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestService, renderApp } from '@/test/renderApp'
 import { downloadXlsx } from '../../excel/download'
+import { DEMO_CONFIG } from '../../mock/config'
+import { createAnalyticsService } from '../../services/analyticsService'
+import { openAnalyticsDb } from '../../storage/db'
 import { PERMISSIONS } from '../../registry/enums'
 import { MESSAGES } from '../../registry/labels'
 import { DETAIL_EXPORT_LIMIT } from './detailModel'
@@ -15,7 +18,7 @@ beforeEach(() => {
 
 const search = (router) => router.state.location.search
 const digits = (s) => Number(s?.replace(/\D/g, ''))
-const MONTH = 'from=2026-11-01&to=2026-12-01' // "to" is exclusive → 01–30.11
+const MONTH = 'from=2026-11-01&to=2026-11-30' // "to" = the last included day
 
 const tableRows = () => within(screen.getByTestId('detail-table')).getAllByRole('row').slice(1)
 const firstCellTexts = () => tableRows().map((r) => r.querySelector('td')?.textContent)
@@ -35,16 +38,16 @@ describe('detail pages — table, sort, pagination (spec §12)', () => {
     expect(headers).toEqual(['User ID', 'Qeydiyyat tarixi', 'Nömrə', 'Avtomobillər', 'Sürücülük vəsiqələri', 'İmtahan', 'Premium', 'Kart', 'Avto hesabat', 'Loto şansları', 'Operator', 'Status'])
     expect(screen.getByRole('columnheader', { name: /Qeydiyyat tarixi/ })).toHaveAttribute('aria-sort', 'descending')
     expect(tableRows()).toHaveLength(20)
-    // Masked phones only.
-    for (const row of tableRows()) expect(row.textContent).toMatch(/\+994 \d{2} \*\*\* \*\* \d{2}/)
+    // the full phone, digits only — like Abunəliklər and the analytics (bug 8)
+    for (const row of tableRows()) expect(within(row).getAllByRole('cell')[2]?.textContent).toMatch(/^994\d{9}$/)
   }, 20_000) // first test of the file: builds the DEMO dataset
 
-  it('Loto şansları: a filter like the others; Set writes the total chances to "Shans sayı / Hamısı"', async () => {
+  it('Loto şansları: a filter like the others; Set writes the total chances to "Loto şansları / Hamısı"', async () => {
     const service = createTestService()
-    const { router } = await openPage(`/analytics/users?regTo=2026-12-01`, { service })
+    const { router } = await openPage(`/analytics/users?regTo=2026-11-30`, { service })
     expect(screen.queryByTestId('lottery-total')).toBeNull() // no separate total widget
     expect([...(screen.getByLabelText('Loto şansları')).options].map((o) => o.text)).toEqual(['Hamısı', 'Loto şansı'])
-    expect([...(screen.getByLabelText('Kart')).options].map((o) => o.text)).toEqual(['Hamısı', 'Kart əlavə edənlər'])
+    expect([...(screen.getByLabelText('Kart')).options].map((o) => o.text)).toEqual(['Hamısı', 'Kart əlavə edənlər (Ümumi)', 'Aktiv kart', 'Kartı silinmiş'])
     fireEvent.change(screen.getByLabelText('Loto şansları'), { target: { value: 'WITH' } })
     await waitFor(() => expect(search(router)).toContain('lottery=WITH'))
     fireEvent.click(screen.getByRole('button', { name: /^Loto şansları/ }))
@@ -55,7 +58,7 @@ describe('detail pages — table, sort, pagination (spec §12)', () => {
     expect(expected).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('button', { name: 'Set' }))
     const dialog = await screen.findByRole('dialog', { name: 'Set — nəticəni Log-a yaz' })
-    expect(within(dialog).getByTestId('set-target')).toHaveTextContent('Shans sayı — Hamısı')
+    expect(within(dialog).getByTestId('set-target')).toHaveTextContent('Loto şansları — Hamısı')
     await waitFor(() => expect(digits(within(dialog).getByTestId('set-value').textContent)).toBe(expected))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Set et' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -99,8 +102,11 @@ describe('detail pages — table, sort, pagination (spec §12)', () => {
     await waitFor(() => expect(search(router)).toContain(`transactionId=${id}`))
     await waitFor(() => expect(tableRows()).toHaveLength(1))
     // Invalid characters are not committed.
-    fireEvent.change(screen.getByLabelText('User ID'), { target: { value: 'a b' } })
+    fireEvent.change(screen.getByLabelText('Transaction ID'), { target: { value: 'a b' } })
     expect(await screen.findByText('Yalnız hərf, rəqəm və “-”')).toBeInTheDocument()
+    // numeric IDs (User ID, Subscription ID, NV ID — user, 12.12.2026): letters are not typed in at all
+    fireEvent.change(screen.getByLabelText('User ID'), { target: { value: '1a2b' } })
+    expect(screen.getByLabelText('User ID')).toHaveValue('12')
     expect(search(router)).not.toContain('userId')
   })
 })
@@ -120,10 +126,13 @@ describe('sensitive search stays out of the URL and storage (spec §9)', () => {
     expect(stored.toLowerCase()).not.toContain(plate.toLowerCase())
   })
 
-  it('a full phone number shows the visible-digits hint and finds nothing', async () => {
+  it('a full phone number finds its user (every list shows the full number)', async () => {
     await openPage(`/analytics/users?${MONTH}`)
-    fireEvent.change(screen.getByLabelText('Axtarış'), { target: { value: '050 123 45 67' } })
-    expect(await screen.findByText(/Tam nömrə ilə axtarış yalnız səlahiyyətli backend/)).toBeInTheDocument()
+    const [id, , phone] = within(tableRows()[0]).getAllByRole('cell').map((c) => c.textContent ?? '')
+    fireEvent.change(screen.getByLabelText('Axtarış'), { target: { value: phone } })
+    await waitFor(() => expect(firstCellTexts()).toContain(id))
+    expect(screen.queryByText(/səlahiyyətli backend/)).toBeNull()
+    fireEvent.change(screen.getByLabelText('Axtarış'), { target: { value: '050 123 45 67 89' } })
     expect(await screen.findByText('Seçilmiş filtrlərə uyğun nəticə yoxdur')).toBeInTheDocument()
     fireEvent.click(screen.getAllByRole('button', { name: 'Filtrləri sıfırla' })[0])
     await screen.findByTestId('detail-table')
@@ -170,10 +179,10 @@ describe('Abunəliklər', () => {
     const cells = within(tableRows()[0]).getAllByRole('cell').map((c) => c.textContent)
     expect(cells[1]).toMatch(/^994\d{9}$/)
     expect(cells[2]).toMatch(/^\d{2}-[A-Z]{2}-\d{3}$/)
-    // only Aktiv and Balans yoxdur are listed; the Status filter narrows to one of them
+    // only Aktiv and Balans yoxdur are listed (Gözləmədə is shown as Balans yoxdur — one name, bug 13); the Status filter narrows to one of them
     expect([...screen.getByLabelText('Status').options].map((o) => o.text)).toEqual(['Hamısı', 'Aktiv', 'Balans yoxdur'])
     const statusCells = () => tableRows().map((r) => within(r).getAllByRole('cell')[3]?.textContent)
-    expect(statusCells().every((s) => s === 'Aktiv' || s === 'Balans yoxdur')).toBe(true)
+    expect(statusCells().every((s) => ['Aktiv', 'Balans yoxdur'].includes(s))).toBe(true)
     fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'NO_BALANCE' } })
     await waitFor(() => expect(statusCells().length).toBeGreaterThan(0))
     await waitFor(() => expect(statusCells().every((s) => s === 'Balans yoxdur')).toBe(true))
@@ -239,7 +248,7 @@ describe('availability and permissions', () => {
 })
 
 describe('detail export', () => {
-  it('exports all filtered rows (not just the page) with masked phones and no search values', async () => {
+  it('exports all filtered rows (not just the page) with full phones and no search values', async () => {
     await openPage(`/analytics/charges?${MONTH}&status=FAILED`)
     const total = Number(screen.getByText(/^1–20 \//).textContent?.split('/')[1]?.replace(/\D/g, ''))
     fireEvent.change(screen.getByLabelText('Mobil'), { target: { value: '5' } })
@@ -259,8 +268,8 @@ describe('detail export', () => {
     await wb.xlsx.load(bytes)
     const sheet = wb.getWorksheet('Charge əməliyyatları')
     expect(sheet?.rowCount).toBe(filtered + 1)
-    expect(sheet?.getRow(1).getCell(4).value).toBe('Mobil (maskalanmış)')
-    for (let r = 2; r <= Math.min(10, filtered + 1); r++) expect(String(sheet?.getRow(r).getCell(4).value)).toMatch(/\*\*\*/)
+    expect(sheet?.getRow(1).getCell(4).value).toBe('Mobil')
+    for (let r = 2; r <= Math.min(10, filtered + 1); r++) expect(String(sheet?.getRow(r).getCell(4).value)).toMatch(/^994\d{9}$/)
     const info = wb.getWorksheet('Məlumat')
     const infoText = JSON.stringify(info?.getSheetValues())
     expect(infoText).toContain('Uğursuz')
@@ -309,9 +318,9 @@ describe('İstifadəçilər — Set → Log sheet', () => {
     return row?.querySelectorAll('td')[dayIndex * 2 + (column === 'ACTIVE' ? 0 : 1)]
   }
 
-  it('only "to" chosen; Premium: Aktiv filter → Set suggests "Premium userlərin sayı / Aktiv" and writes that cell', async () => {
+  it('only "to" chosen; Premium: Aktiv filter → Set suggests "Premium istifadəçiləri / Aktiv" and writes that cell', async () => {
     const service = createTestService()
-    const { router } = await openPage(`/analytics/users?regTo=2026-11-21&premium=ACTIVE`, { service })
+    const { router } = await openPage(`/analytics/users?regTo=2026-11-20&premium=ACTIVE`, { service })
     const page = (await service.getUserRegistrations({ dataset: 'demo', from: '2000-01-01', to: '2026-11-20', services: { PREMIUM: 'ACTIVE' }, page: 1, pageSize: 1_000_000 })).data
     // the list shows users; the Set value is their active Premium subscriptions (= the day's "Premium — aktiv")
     const daily = (await service.getDailyMetrics({ dataset: 'demo', from: '2026-11-20', to: '2026-11-20', metricKeys: ['premium_active'] })).data
@@ -326,7 +335,7 @@ describe('İstifadəçilər — Set → Log sheet', () => {
     expect(within(dialog).getByText('Qeydiyyat tarixi: 20.11.2026-dək · Premium: Aktiv')).toBeInTheDocument()
     await waitFor(() => expect(digits(within(dialog).getByTestId('set-value').textContent)).toBe(expected))
     // the cell comes from the filters — no category / column pickers
-    expect(within(dialog).getByTestId('set-target')).toHaveTextContent('Premium userlərin sayı — Aktiv')
+    expect(within(dialog).getByTestId('set-target')).toHaveTextContent('Premium istifadəçiləri — Aktiv')
     expect(within(dialog).queryByRole('combobox')).toBeNull()
     expect(within(dialog).queryByRole('radio')).toBeNull()
 
@@ -340,8 +349,9 @@ describe('İstifadəçilər — Set → Log sheet', () => {
     // All 9 template rows, only the chosen cell filled.
     expect(sheet.querySelectorAll('tbody tr')).toHaveLength(9)
     expect(digits(cellOf('PREMIUM_USERS', 0, 'ACTIVE')?.textContent)).toBe(expected)
-    expect(cellOf('PREMIUM_USERS', 0, 'ALL')?.textContent).toBe('')
-    expect(cellOf('EXAM', 0, 'ACTIVE')?.textContent).toBe('')
+    // an empty cell reads "—" (user, 12.12.2026)
+    expect(cellOf('PREMIUM_USERS', 0, 'ALL')?.querySelector('[data-empty]')).not.toBeNull()
+    expect(cellOf('EXAM', 0, 'ACTIVE')?.querySelector('[data-empty]')).not.toBeNull()
   }, 20_000)
 
   it.each([
@@ -349,7 +359,7 @@ describe('İstifadəçilər — Set → Log sheet', () => {
     ['exam=ACTIVE&report=AZN_3', 'İmtahan + Avto hesabat together'],
   ])('%s (%s): no Log row matches — Set is disabled and the dialog says why', async (query) => {
     const service = createTestService()
-    await openPage(`/analytics/users?regTo=2026-12-01&${query}`, { service })
+    await openPage(`/analytics/users?regTo=2026-11-30&${query}`, { service })
     fireEvent.click(screen.getByRole('button', { name: 'Set' }))
     const dialog = await screen.findByRole('dialog', { name: 'Set — nəticəni Log-a yaz' })
     await waitFor(() => expect(digits(within(dialog).getByTestId('set-value').textContent)).toBeGreaterThan(0))
@@ -360,11 +370,11 @@ describe('İstifadəçilər — Set → Log sheet', () => {
   }, 20_000)
 
   it.each([
-    ['ACTIVE', 'Avtomobillərin sayı — Aktiv', 'ACTIVE'],
-    ['OPEN', 'Avtomobillərin sayı — Hamısı', 'ALL'],
+    ['ACTIVE', 'Avtomobillər — Aktiv', 'ACTIVE'],
+    ['OPEN', 'Avtomobillər — Hamısı', 'ALL'],
   ])('Avtomobillər %s → its Log cell', async (status, label, column) => {
     const service = createTestService()
-    const { router } = await openPage(`/analytics/users?regTo=2026-12-01`, { service })
+    const { router } = await openPage(`/analytics/users?regTo=2026-11-30`, { service })
     fireEvent.change(screen.getByLabelText('Avtomobillər'), { target: { value: status } })
     await waitFor(() => expect(search(router)).toContain(`vehicles=${status}`))
     fireEvent.click(screen.getByRole('button', { name: 'Set' }))
@@ -379,7 +389,7 @@ describe('İstifadəçilər — Set → Log sheet', () => {
 
   it('Avto hesabat 3 AZN filter → "Avto hesabat — 3 AZN / Hamısı" = the 3 AZN reports sold by the day', async () => {
     const service = createTestService()
-    await openPage(`/analytics/users?regTo=2026-12-01&report=AZN_3`, { service })
+    await openPage(`/analytics/users?regTo=2026-11-30&report=AZN_3`, { service })
     fireEvent.click(screen.getByRole('button', { name: 'Set' }))
     const dialog = await screen.findByRole('dialog', { name: 'Set — nəticəni Log-a yaz' })
     expect(within(dialog).getByTestId('set-target')).toHaveTextContent('Avto hesabat — 3 AZN — Hamısı')
@@ -427,4 +437,74 @@ describe('İstifadəçilər — Set → Log sheet', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: '01.12.2026 gününü təmizlə' })).toBeNull())
     expect((await service.listLogCells('demo')).map((c) => c.date)).toEqual(['2026-12-02'])
   })
+
+  it('Log: cells Set from an older demo data version are kept and marked as old data', async () => {
+    const db = openAnalyticsDb(`stale-log-${Math.random()}`)
+    const serviceOf = (version) => createAnalyticsService({ getDb: () => db, now: () => new Date('2026-12-02T10:00:00.000Z'), demoConfig: { ...DEMO_CONFIG, baseUsers: 300, version } })
+    const cell = (date, value) => ({ datasetId: 'demo', category: 'EXAM', column: 'ACTIVE', date, value, filters: 'İmtahan: Aktiv', savedAt: `${date}T10:00:00.000Z` })
+    await serviceOf(DEMO_CONFIG.version - 1).saveLogCell(cell('2026-12-01', 7))
+    const service = serviceOf(DEMO_CONFIG.version)
+    await service.saveLogCell(cell('2026-12-02', 9))
+    expect((await service.listLogCells('demo')).map((c) => [c.date, Boolean(c.stale)])).toEqual([
+      ['2026-12-01', true],
+      ['2026-12-02', false],
+    ])
+    renderApp({ path: '/analytics/users?view=log', service })
+    await waitFor(() => expect(cellOf('EXAM', 1, 'ACTIVE')?.textContent).toBe('9'))
+    // kept, shown, marked; the new one is not
+    expect(cellOf('EXAM', 0, 'ACTIVE')).toHaveAttribute('data-stale')
+    expect(cellOf('EXAM', 0, 'ACTIVE')?.getAttribute('title')).toMatch(/^Köhnə data/)
+    expect(cellOf('EXAM', 1, 'ACTIVE')).not.toHaveAttribute('data-stale')
+    expect(document.querySelector('[data-stale-days]')).toHaveAttribute('data-stale-days', '2026-12-01')
+    expect(document.querySelector('[data-stale-days]')).toHaveTextContent('01.12.2026 tarixli boz yazılar köhnə dataya aiddir')
+  })
+})
+
+describe('bug list of 17.12.2026', () => {
+  const type = (input, value) => {
+    fireEvent.change(input, { target: { value } })
+    fireEvent.blur(input)
+  }
+
+  it('BUG-05/06: a wrong Qeydiyyat tarixi is explained at the bottom of the toolbar; "Filtrləri sıfırla" clears it', async () => {
+    await openPage('/analytics/users')
+    expect(screen.queryByRole('button', { name: 'Filtrləri sıfırla' })).toBeNull()
+    type(screen.getByLabelText('Qeydiyyat tarixi — başlanğıc'), '31.02.2026')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Belə tarix yoxdur')
+    expect(within(screen.getByRole('group', { name: 'Qeydiyyat tarixi' })).queryByRole('alert')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrləri sıfırla' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(screen.getByLabelText('Qeydiyyat tarixi — başlanğıc')).toHaveValue('')
+  }, 20_000)
+
+  it('BUG-02: Silinən on one day says that the list is the state at the end of the day', async () => {
+    await openPage('/analytics/subscriptions?service=LICENSES&from=2026-12-02&to=2026-12-02&status=DELETED')
+    const note = document.querySelector('[data-list-note]')
+    expect(note).toHaveTextContent('Siyahı 02.12.2026 gününün sonuna olan vəziyyətdir')
+    expect(note).toHaveTextContent('Seçilmiş interval ərzində')
+  }, 20_000)
+
+  it('BUG-07: the cards of Charge əməliyyatları say that they follow only the date', async () => {
+    await openPage(`/analytics/charges?${MONTH}&status=SUCCESS`)
+    expect(await screen.findByText(/Kartlar yalnız seçilmiş tarixə görədir/)).toBeInTheDocument()
+  }, 20_000)
+
+  it('BUG-13: in the Log a closed cell is hatched without "—"; "—" is only an open cell that is not Set yet', async () => {
+    renderApp({ path: '/analytics/users?view=log' })
+    const sheet = await screen.findByTestId('log-sheet')
+    const closed = [...sheet.querySelectorAll('td[data-closed]')]
+    const open = [...sheet.querySelectorAll('td:not([data-closed])')]
+    expect(closed.length).toBeGreaterThan(0)
+    expect(closed.every((td) => td.textContent === 'Tətbiq olunmur')).toBe(true)
+    expect(open.every((td) => td.textContent.includes('—'))).toBe(true)
+    expect(screen.getByRole('list', { name: 'Xanaların izahı' })).toHaveTextContent('hələ Set edilməyib')
+  }, 20_000)
+
+  it('BUG-16: the Log opens at its last day', async () => {
+    const width = vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(4000)
+    renderApp({ path: '/analytics/users?view=log' })
+    expect((await screen.findByTestId('log-sheet')).scrollLeft).toBe(4000)
+    width.mockRestore()
+  }, 20_000)
 })

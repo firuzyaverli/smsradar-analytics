@@ -3,8 +3,8 @@ import { loadExcelJs } from '../excel/workbook'
 import { LOG_CATEGORIES } from '../registry/enums'
 import { deleteLogCells, openAnalyticsDb, readLogCells, saveLogCell } from '../storage/db'
 import { logTargetProblem, suggestLogTarget } from '../pages/Users/setTarget'
-import { ALL_ONLY_CATEGORIES, buildLogMatrix, CONTINUOUS_DAYS_MAX, logCell } from './logModel'
-import { sheetDate, writeLogXlsx } from './logWorkbook'
+import { ALL_ONLY_CATEGORIES, buildLogMatrix, CONTINUOUS_DAYS_MAX, hasLogColumn, logCell } from './logModel'
+import { writeLogXlsx } from './logWorkbook'
 
 const cell = (category, date, column, value) =>
   logCell({ dataset: 'demo', target: { category, column }, date, value, filters: 'f', savedAt: new Date('2026-12-02T10:00:00Z') })
@@ -14,14 +14,14 @@ describe('Log sheet model', () => {
     const m = buildLogMatrix([], '2026-12-03')
     expect(m.rows.map((r) => r.category)).toEqual([...LOG_CATEGORIES])
     expect(m.rows.map((r) => r.label)).toEqual([
-      'Avtomobillərin sayı',
-      'Premium userlərin sayı',
-      'İmtahan sayı',
-      'Sürücülük vəsiqəsinin sayı',
-      'Kart müştərilərinin sayı',
+      'Avtomobillər',
+      'Premium istifadəçiləri',
+      'İmtahan istifadəçiləri',
+      'Vəsiqələr',
+      'Kart müştəriləri',
       'Avto hesabat — 3 AZN',
       'Avto hesabat — 6 AZN',
-      'Shans sayı',
+      'Loto şansları',
       'Premium + İmtahan aktiv',
     ])
     expect(m.dates).toEqual(['2026-12-03'])
@@ -59,7 +59,7 @@ describe('Log sheet model', () => {
   })
 })
 
-describe('single-field rows (Kart, Loto, Avto hesabat, Premium + İmtahan aktiv)', () => {
+describe('single-field rows (Kart, Loto, Avto hesabat — Hamısı; Premium + İmtahan aktiv — Aktiv)', () => {
   it('only Hamısı: an Aktiv value (e.g. from an older version) is ignored', () => {
     const m = buildLogMatrix([cell('CARD_CUSTOMERS', '2026-11-30', 'ACTIVE', 5), cell('CARD_CUSTOMERS', '2026-11-30', 'ALL', 7), cell('EXAM', '2026-11-30', 'ACTIVE', 3)], '2026-12-03')
     const day = (c) => m.rows.find((r) => r.category === c)?.days[0]
@@ -70,12 +70,14 @@ describe('single-field rows (Kart, Loto, Avto hesabat, Premium + İmtahan aktiv)
   })
 
   it('a Set never targets their Aktiv cell', () => {
-    const filters = [{ card: 'ADDED' }, { lottery: 'WITH' }, { report: 'AZN_3' }, { report: 'AZN_6' }, { exam: 'ACTIVE', premium: 'ACTIVE' }, { card: 'ADDED', status: 'ACTIVE' }]
+    const filters = [{ card: 'ADDED' }, { lottery: 'WITH' }, { report: 'AZN_3' }, { report: 'AZN_6' }, { card: 'ADDED', status: 'ACTIVE' }]
     for (const f of filters) {
       const t = suggestLogTarget(f)
       expect(t && ALL_ONLY_CATEGORIES.includes(t.category)).toBe(true)
       expect(t?.column).toBe('ALL')
     }
+    // "Premium + İmtahan aktiv" has only the Aktiv column (user, 13.12.2026)
+    expect(suggestLogTarget({ exam: 'ACTIVE', premium: 'ACTIVE' })).toEqual({ category: 'PREMIUM_EXAM_ACTIVE', column: 'ACTIVE' })
   })
 })
 
@@ -85,7 +87,7 @@ describe('Set suggestion from İstifadəçilər filters', () => {
     [{ premium: 'NO_BALANCE' }, null],
     [{ premium: 'OPEN' }, { category: 'PREMIUM_USERS', column: 'ALL' }],
     [{ exam: 'ACTIVE', status: 'ACTIVE' }, { category: 'EXAM', column: 'ACTIVE' }],
-    [{ exam: 'ACTIVE', premium: 'ACTIVE' }, { category: 'PREMIUM_EXAM_ACTIVE', column: 'ALL' }],
+    [{ exam: 'ACTIVE', premium: 'ACTIVE' }, { category: 'PREMIUM_EXAM_ACTIVE', column: 'ACTIVE' }],
     [{ exam: 'ACTIVE', premium: 'INACTIVE' }, null],
     [{ report: 'AZN_3' }, { category: 'AUTO_REPORT_AZN3', column: 'ALL' }],
     [{ report: 'AZN_6', status: 'ACTIVE' }, { category: 'AUTO_REPORT_AZN6', column: 'ALL' }],
@@ -149,15 +151,26 @@ describe('Log Excel export — the layout of the user sheet', () => {
     await wb.xlsx.load(bytes)
     const ws = wb.getWorksheet('Log')
     if (!ws) throw new Error('no Log sheet')
-    expect(ws.getCell('B1').value).toBe('01/12/2026')
+    expect([ws.getCell('B1').value, ws.getCell('B1').numFmt]).toEqual([new Date('2026-12-01T00:00:00Z'), 'dd.mm.yyyy'])
     expect(ws.getCell('B1').isMerged && ws.getCell('C1').isMerged).toBe(true)
-    expect(ws.getCell('D1').value).toBe('02/12/2026')
+    expect(ws.getCell('D1').value).toEqual(new Date('2026-12-02T00:00:00Z'))
     expect([ws.getCell('A2').value, ws.getCell('B2').value, ws.getCell('C2').value, ws.getCell('D2').value]).toEqual(['Kateqoriyalar', 'Aktiv', 'Hamısı', 'Aktiv'])
-    expect(ws.getCell('A4').value).toBe('Premium userlərin sayı')
+    expect(ws.getCell('A4').value).toBe('Premium istifadəçiləri')
     expect(ws.getCell('B4').value).toBe(104_866)
     expect(ws.getCell('C4').value).toBeNull()
     expect(ws.getCell('E4').value).toBe(135_909)
     expect(ws.getCell('A11').value).toBe('Premium + İmtahan aktiv')
-    expect(sheetDate('2026-12-01')).toBe('01/12/2026')
+  })
+})
+
+describe('"Premium + İmtahan aktiv" is an Aktiv value (user, 13.12.2026)', () => {
+  it('fills the Aktiv column; its Hamısı cell is closed; an older Set in Hamısı is read as Aktiv', () => {
+    expect(hasLogColumn('PREMIUM_EXAM_ACTIVE', 'ACTIVE')).toBe(true)
+    expect(hasLogColumn('PREMIUM_EXAM_ACTIVE', 'ALL')).toBe(false)
+    expect(hasLogColumn('CHANCE', 'ACTIVE')).toBe(false)
+    const old = { datasetId: 'demo', category: 'PREMIUM_EXAM_ACTIVE', column: 'ALL', date: '2026-12-03', value: 7, filters: '', savedAt: '2026-12-03T10:00:00Z' }
+    const row = buildLogMatrix([old], '2026-12-03').rows.find((r) => r.category === 'PREMIUM_EXAM_ACTIVE')
+    expect(row.days[0].ACTIVE?.value).toBe(7)
+    expect(row.days[0].ALL).toBeNull()
   })
 })

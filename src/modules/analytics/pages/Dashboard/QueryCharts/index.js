@@ -8,7 +8,7 @@ import { SERVICES } from '../../../registry/enums'
 import { MESSAGES, SERVICE_LABELS } from '../../../registry/labels'
 import { useAnalyticsService } from '../../../services/ServiceContext'
 import { formatDisplayDate } from '../../../utils/dates'
-import { chargesMonthly, monthlyPeriod, subscriptionMonthly } from '../monthlyCharts'
+import { chargesMonthly, monthlyPeriod } from '../monthlyCharts'
 
 /** Card state of a monthly query: loading / error first, then the result's availability. */
 export const monthlyState = (query) => query.status ?? query.result?.availability ?? 'LOADING'
@@ -28,28 +28,22 @@ export function useChartQuery(load, refreshToken) {
 }
 
 /**
- * Chart 11 (spec §10): service selector (default Premium) +
- * Donut = last-day status snapshot / Əməliyyatlar = the last 12 months, per month that month's
- * activations and deactivations of the service (`monthly` = the page's getDashboardMonthly query).
+ * Chart 11 (spec §10): service selector (default Premium) + donut = the last day's status snapshot.
+ * The Statuslar / Əməliyyatlar switch was removed (user request 09.12.2026): statuses only.
  */
-export function SubscriptionStatusChart({ dataset, range, monthly, refreshToken }) {
+export function SubscriptionStatusChart({ dataset, range, refreshToken }) {
   const service = useAnalyticsService()
   const selectId = useId()
   const [svc, setSvc] = useState('PREMIUM')
-  const [view, setView] = useState('status')
 
   const loadDonut = useMemo(
     () => () => service.getSubscriptionStatusDistribution({ dataset, date: range.to, service: svc }),
     [service, dataset, range.to, svc],
   )
-  const donutQuery = useChartQuery(loadDonut, refreshToken)
+  const query = useChartQuery(loadDonut, refreshToken)
 
-  const donut = buildStatusDonut(donutQuery.result?.data ?? null, donutQuery.result?.availability ?? 'UNAVAILABLE')
-  const { months, to } = monthlyOf(monthly)
-  const bars = useMemo(() => (months ? subscriptionMonthly(months, to, svc) : null), [months, to, svc])
-  const isDonut = view === 'status'
-  const query = isDonut ? donutQuery : monthly
-  const state = isDonut ? (query.status ?? donut.availability) : monthlyState(monthly)
+  const donut = buildStatusDonut(query.result?.data ?? null, query.result?.availability ?? 'UNAVAILABLE')
+  const state = query.status ?? donut.availability
 
   const actions = (
     <>
@@ -68,43 +62,21 @@ export function SubscriptionStatusChart({ dataset, range, monthly, refreshToken 
           </option>
         ))}
       </select>
-      <div role="group" aria-label="Görünüş" className="inline-flex rounded-[var(--radius-control)] border border-border p-0.5">
-        {(
-          [
-            ['status', 'Statuslar'],
-            ['events', 'Əməliyyatlar'],
-          ]
-        ).map(([v, label]) => (
-          <button
-            key={v}
-            type="button"
-            aria-pressed={view === v}
-            onClick={() => setView(v)}
-            className={`h-7 rounded-[4px] px-2 text-caption ${view === v ? 'bg-primary text-white' : 'text-text-secondary hover:bg-neutral-bg'}`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
     </>
   )
 
   return (
     <ChartCard
       id="subscription_status"
-      title="Abunəlik statusları və əməliyyatları"
-      period={
-        isDonut
-          ? `${SERVICE_LABELS[svc]} · ${formatDisplayDate(range.to)} vəziyyəti`
-          : `${SERVICE_LABELS[svc]} · ${monthlyPeriod('aktiv olan və deaktiv olan abunəliklər', months ?? [])}`
-      }
+      title="Abunəlik statusları"
+      period={`${SERVICE_LABELS[svc]} · ${formatDisplayDate(range.to)} vəziyyəti`}
       state={state}
       unavailableMessage={dataset === 'imported' ? MESSAGES.metricUnavailableForDataset : MESSAGES.noDataInRange}
       actions={actions}
-      table={isDonut ? donutTable(donut) : bars?.table}
+      table={donutTable(donut)}
       onRetry={query.refresh}
     >
-      {isDonut ? <DonutChart data={donut} /> : bars && <MonthlyChart data={bars} />}
+      <DonutChart data={donut} />
     </ChartCard>
   )
 }

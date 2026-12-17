@@ -5,6 +5,7 @@ import { generateSubscriptionHistory } from '../../mock/history'
 import { LIFECYCLE_CARDS, LIFECYCLE_CHARTS, movementMonthsOf, POPULATIONS, TENURE_MODES, COMPLETED_DURATION_MODES } from '../../registry/lifecycleMetrics'
 import { addDays, zonedTimeToUtc } from '../../utils/dates'
 import { createAnalyticsService } from '../analyticsService'
+import { asOfCutoffMs } from './periods'
 import { lifecycleDailyStats } from './reconcile'
 import { createLifecycleService, LIFECYCLE_EXPORT_LIMIT } from './service'
 import { accessIntervalsOf, demoLifecycleSource, endReasonOf, LIFECYCLE_UNITS } from './source'
@@ -31,7 +32,7 @@ describe('one base: computed from the panels\' users, subscription events and ch
       for (const [service, p] of [['VEHICLES', 'vehicles'], ['LICENSES', 'licenses']]) {
         const s = await svc.getLifecycleSummary({ ...base, service, asOf: date, population: 'ALL' })
         expect(s.data.cards.active.value, `${date} ${service}`).toBe(metric(date, `${p}_active`))
-        expect(s.data.total, `${date} ${service}`).toBe(metric(date, `${p}_total`))
+        expect(s.data.total, `${date} ${service}`).toBe(metric(date, `${p}_total`)) // vehicles: deleted ones are counted nowhere
       }
     }
   }, 30_000)
@@ -182,6 +183,53 @@ for (const service of ['PREMIUM', 'EXAM', 'VEHICLES', 'LICENSES']) {
   }
 }
 
+describe('every tab: subscribed + history trees', () => {
+  const PREFIX = { PREMIUM: 'premium', EXAM: 'exam', LICENSES: 'licenses', VEHICLES: 'vehicles' }
+  for (const service of Object.keys(PREFIX)) {
+    it(`${service}: Aktiv + Balans yoxdur + Deaktiv = total = the Ümumi panel's cards; history parts = the same people; each part = its list`, async () => {
+      const ds = getDemoDataset(DEMO_CONFIG)
+      const metric = (date, key) => ds.dailyMetrics.find((m) => m.date === date && m.metricKey === key)?.value ?? 0
+      const p = PREFIX[service]
+      for (const asOf of ['2026-08-15', AS_OF]) {
+        const q = { ...base, service, asOf, population: 'ALL' }
+        const { subscribed, segments, open, cards } = (await svc.getLifecycleSummary(q)).data
+        const { active, noBalance, deactivated } = subscribed.parts
+        expect(subscribed.total, asOf).toBe(segments.ACTIVE + segments.FORMER + segments.NEVER_PAID)
+        expect(active + noBalance + deactivated, asOf).toBe(subscribed.total)
+        expect(active, asOf).toBe(cards.active.value)
+        expect(active + noBalance, asOf).toBe(open.total)
+        // One count everywhere: the Ümumi panel shows the same numbers on that day.
+        expect(active, `${asOf} active`).toBe(metric(asOf, `${p}_active`))
+        expect(noBalance, `${asOf} noBalance`).toBe(metric(asOf, `${p}_no_balance`))
+        // Avtomobillər: the analytics shows the base; Silinən (vehicles_inactive) is outside it
+        expect(deactivated, `${asOf} deactivated`).toBe(service === 'VEHICLES' ? 0 : metric(asOf, `${p}_inactive`))
+        expect(subscribed.total, `${asOf} total`).toBe(metric(asOf, `${p}_total`))
+        if (service === 'VEHICLES') expect(deactivated, asOf).toBe(0) // deleted vehicles are counted nowhere
+        if (PREFIX[service] === 'vehicles' || PREFIX[service] === 'licenses') {
+          // like Premium: from all users (the same Ümumi istifadəçilər) → without / with a subscription
+          const { users } = (await svc.getLifecycleSummary(q)).data
+          const premium = (await svc.getLifecycleSummary({ ...q, service: 'PREMIUM' })).data
+          expect(users.total, `${asOf} users`).toBe(premium.total)
+          expect(users.total, asOf).toBe(metric(asOf, 'users_total'))
+          expect(users.none + users.owners, asOf).toBe(users.total)
+          const deleted = (x) => x.status === 'INACTIVE' || x.status === 'CANCELLED'
+          const rows = ds.snapshotsOn(asOf).filter((x) => x.service === service && (service === 'LICENSES' || !deleted(x)))
+          expect(users.owners, `${asOf} owners`).toBe(new Set(rows.map((x) => x.userId)).size)
+          expect(users.owners, asOf).toBeLessThanOrEqual(subscribed.total) // one user may have several
+        }
+        expect(cards.neverPaid, asOf).toBeUndefined() // never charged = Balans yoxdur, not its own group
+        // history: active first + returning = Aktiv; once + several times (not active) = Balans yoxdur + Deaktiv
+        expect(cards.activeFirst.value + cards.returningActive.value, asOf).toBe(active)
+        expect(cards.onceInactive.value + cards.multiInactive.value + cards.neverActive.value, asOf).toBe(noBalance + deactivated)
+        for (const id of ['subscribed', 'activeFirst', 'onceInactive', 'multiInactive', 'neverActive', ...Object.keys(subscribed.parts)]) {
+          const list = await svc.getLifecycleUsers({ ...q, cardId: id, limit: 1 })
+          expect(list.data.total, `${asOf} ${id}`).toBe(id === 'subscribed' ? subscribed.total : cards[id]?.value ?? subscribed.parts[id])
+        }
+      }
+    }, 30_000)
+  }
+})
+
 describe('drill-down = counts', () => {
   it('every chart bucket and card count equals its detail list total', async () => {
     const q = { ...base, population: 'ALL' }
@@ -224,10 +272,12 @@ describe('drill-down = counts', () => {
     expect(months.at(-1).ACTIVE_END).toBe(summary.data.cards.active.value)
     for (let i = 1; i < months.length; i += 1) expect(months[i].activeStart).toBe(months[i - 1].ACTIVE_END)
     expect(months.some((m) => m.NEW > 0 && m.RETURNING > 0 && m.STOPPED > 0)).toBe(true)
-    // Every month adds up: each user once per category, the month's net change is exact.
+    // Each user once per category; everything IN the month counts (no netting): whoever became
+    // active is in ACTIVATED, whoever stopped is in STOPPED, even if they came back.
     for (const m of months) {
       expect(m.ACTIVATED, m.month).toBe(m.NEW + m.RETURNING)
-      expect(m.ACTIVE_END - m.activeStart, m.month).toBe(m.ACTIVATED - m.STOPPED)
+      // the month identity (user, 12.12.2026)
+      expect(m.ACTIVATED - m.STOPPED, m.month).toBe(m.ACTIVE_END - m.activeStart)
     }
     for (const m of months.slice(-2)) {
       expect(Object.values(m.stopReasons).reduce((a, b) => a + b, 0)).toBe(m.STOPPED)
@@ -271,10 +321,69 @@ describe('drill-down = counts', () => {
     expect((await svc.getChartTrend({ ...q, chartId: 'tenure' })).availability).toBe('UNAVAILABLE')
     expect((await svc.getChartTrend({ ...q, chartId: 'monthly' })).availability).toBe('UNAVAILABLE')
   })
+
+  it('registration tenure: Aktiv + Balans yoxdur at each month end (= the panels\' cards), split by time since registration', async () => {
+    const q = { ...base, population: 'ALL' }
+    const res = await svc.getChartTrend({ ...q, chartId: 'registrationTenureFlow' })
+    const ds = getDemoDataset(DEMO_CONFIG)
+    const metric = (key, day) => ds.dailyMetrics.find((m) => m.metricKey === key && m.date === day)?.value
+    const monthEndDay = (month) => {
+      const [y, mo] = month.split('-').map(Number)
+      const last = addDays(mo === 12 ? `${y + 1}-01-01` : `${y}-${String(mo + 1).padStart(2, '0')}-01`, -1)
+      return last > AS_OF ? AS_OF : last
+    }
+    let compared = 0
+    for (const m of res.data.months) {
+      expect(m.buckets.find((b) => b.id === 'UNKNOWN').count, m.month).toBe(0) // registration time is exact
+      const day = monthEndDay(m.month)
+      if (day < DEMO_CONFIG.from) continue // the panels' metrics start at the demo interval
+      const panel = metric('premium_active', day) + metric('premium_no_balance', day)
+      expect(m.buckets.reduce((n, b) => n + b.count, 0), m.month).toBe(panel)
+      compared++
+    }
+    expect(compared).toBeGreaterThan(0)
+    // Independent recount of the last (as-of) month from the panels' subscription statuses on the as-of day.
+    const last = res.data.months.at(-1)
+    const cutoff = asOfCutoffMs(AS_OF)
+    const registered = new Map(ds.users.map((u) => [u.userId, Date.parse(u.registeredAt)]))
+    const open = new Set(ds.snapshotsOn(AS_OF).filter((s) => s.service === 'PREMIUM' && ['ACTIVE', 'NO_BALANCE', 'PENDING'].includes(s.status)).map((s) => s.userId))
+    const days = [...open].map((id) => (cutoff - registered.get(id)) / 86_400_000)
+    const expected = { D0_30: [0, 30], D30_90: [30, 90], D90_180: [90, 180], D180_365: [180, 365], D365_PLUS: [365, Infinity] }
+    for (const [id, [lo, hi]] of Object.entries(expected)) {
+      expect(last.buckets.find((b) => b.id === id).count, id).toBe(days.filter((d) => d >= lo && d < hi).length)
+      const list = await svc.getLifecycleUsers({ ...q, chartId: 'registrationTenureFlow', categoryId: id, mode: last.month, limit: 1 })
+      expect(list.data.total, id).toBe(last.buckets.find((b) => b.id === id).count)
+    }
+    // More than the active users alone: Balans yoxdur is included.
+    const movement = (await svc.getMonthlyMovement(q)).data.months
+    expect(open.size).toBeGreaterThan(movement.at(-1).ACTIVE_END)
+    // The summary's Aktiv + Balans yoxdur = the same users.
+    expect((await svc.getLifecycleSummary(q)).data.open.total).toBe(open.size)
+    expect(last.buckets.find((b) => b.id === 'D0_30').count).toBeGreaterThan(0)
+    expect(last.buckets.find((b) => b.id === 'D365_PLUS').count).toBeGreaterThan(0)
+  })
+
+  it('never subscribed = no subscription of the service at all; subscribed but never paid = its own segment', async () => {
+    const q = { ...base, population: 'ALL' }
+    const ds = getDemoDataset(DEMO_CONFIG)
+    const cutoff = asOfCutoffMs(AS_OF)
+    const subscribed = new Set(ds.subscriptions.filter((x) => x.service === 'PREMIUM' && Date.parse(x.createdAt) < cutoff).map((x) => x.userId))
+    const rowsOf = async (categoryId) => (await svc.getLifecycleUsers({ ...q, chartId: 'userBase', categoryId, limit: LIFECYCLE_EXPORT_LIMIT })).data.rows
+    const never = await rowsOf('NEVER_SUBSCRIBED')
+    const neverPaid = await rowsOf('NEVER_PAID')
+    expect(never.some((r) => subscribed.has(r.userId))).toBe(false)
+    expect(neverPaid.length).toBeGreaterThan(0)
+    expect(neverPaid.every((r) => subscribed.has(r.userId) && r.observedPeriodCount === 0)).toBe(true)
+    const summary = (await svc.getLifecycleSummary(q)).data
+    expect(summary.cards.neverSubscribed.value).toBe(never.length)
+    expect(summary.segments.ACTIVE + summary.segments.FORMER + summary.segments.NEVER_PAID + summary.segments.NEVER_SUBSCRIBED).toBe(summary.total)
+  })
+
   it('monthly movement starts at the history start for an early as-of date', () => {
     expect(movementMonthsOf('2023-03-10', '2022-12-03')).toEqual(['2022-12', '2023-01', '2023-02', '2023-03'])
     expect(movementMonthsOf('2026-02-01', '2022-12-03')[0]).toBe('2025-03')
   })
+
   it('lists full phones, pages, searches and caps at the export limit', async () => {
     const q = { ...base, population: 'ALL', cardId: 'active' }
     const page = await svc.getLifecycleUsers({ ...q, limit: 10, offset: 5 })
@@ -283,6 +392,12 @@ describe('drill-down = counts', () => {
     expect(page.data.rows[0].periods).toBeUndefined()
     const one = await svc.getLifecycleUsers({ ...q, search: page.data.rows[0].userId })
     expect(one.data.rows.map((r) => r.userId)).toContain(page.data.rows[0].userId)
+    // phone (user, 12.12.2026): 0… / 994… / bare give the same rows
+    const phone = page.data.rows[0].phone
+    const ids = async (search) => (await svc.getLifecycleUsers({ ...q, search, limit: 100_000 })).data.rows.map((r) => r.rowId)
+    const by994 = await ids(phone)
+    expect(by994.length).toBeGreaterThan(0)
+    for (const term of [`0${phone.slice(3)}`, phone.slice(3)]) expect(await ids(term), term).toEqual(by994)
     const all = await svc.getLifecycleUsers({ ...q, limit: 10_000_000 })
     expect(all.data.rows.length).toBeLessThanOrEqual(LIFECYCLE_EXPORT_LIMIT + 1)
   })
@@ -343,4 +458,88 @@ describe('raw-data reconciliation and timeline', () => {
     expect(t.data.periods.length).toBeGreaterThanOrEqual(2)
     expect(t.data.charges.every((c) => c.subscriptionId === row.subscriptionId)).toBe(true)
   })
+})
+
+describe('every tab, month by month = the Ümumi panel (user, 10.12.2026: Avtomobillər differed)', () => {
+  for (const [service, p] of [['PREMIUM', 'premium'], ['EXAM', 'exam'], ['VEHICLES', 'vehicles'], ['LICENSES', 'licenses']]) {
+    it(`${service}: every month's end Aktiv and Aktiv + Balans yoxdur = the panel's card that day; a vehicle deleted later still counts in its months`, async () => {
+      const ds = getDemoDataset(DEMO_CONFIG)
+      const metric = (date, key) => ds.dailyMetrics.find((m) => m.date === date && m.metricKey === key)?.value
+      const q = { ...base, service, population: 'ALL' }
+      const trend = async (chartId) => (await svc.getChartTrend({ ...q, chartId })).data.months
+      const [flow, openT] = await Promise.all(['monthlyFlow', 'registrationTenureFlow'].map(trend))
+      const total = (m) => m.buckets.reduce((n, b) => n + b.count, 0)
+      let checked = 0
+      for (const [i, m] of flow.entries()) {
+        const day = m.month === AS_OF.slice(0, 7) ? AS_OF : addDays(`${flow[i + 1]?.month ?? m.month}-01`, -1)
+        if (metric(day, `${p}_active`) === undefined) continue // before the panels' interval
+        expect(m.activeEnd, `${m.month} Aktiv`).toBe(metric(day, `${p}_active`))
+        expect(total(openT[i]), `${m.month} Aktiv + Balans yoxdur`).toBe(metric(day, `${p}_active`) + metric(day, `${p}_no_balance`))
+        checked++
+      }
+      expect(checked).toBeGreaterThan(6)
+      // the last full month's "Ay sonu aktiv" opens a list of the same size
+      const prev = flow.at(-2)
+      const list = await svc.getLifecycleUsers({ ...q, chartId: 'monthly', categoryId: 'ACTIVE_END', mode: prev.month, limit: 1 })
+      expect(list.data.total).toBe(prev.activeEnd)
+      // and today's card still leaves deleted vehicles out
+      const { subscribed } = (await svc.getLifecycleSummary(q)).data
+      expect(subscribed.total).toBe(metric(AS_OF, `${p}_total`))
+    }, 60_000)
+  }
+})
+
+describe('Premium tab audit (09.12.2026): every chart agrees with the cards and the Ümumi panel, month by month', () => {
+  it('month flow balances, frequency = deactivated, tenure = panel Aktiv / Aktiv + Balans yoxdur, cumulative nests; every last-month bucket = its list', async () => {
+    const ds = getDemoDataset(DEMO_CONFIG)
+    const metric = (date, key) => ds.dailyMetrics.find((m) => m.date === date && m.metricKey === key).value
+    const q = { ...base, population: 'ALL' }
+    const { subscribed, open } = (await svc.getLifecycleSummary(q)).data
+    const trend = async (chartId) => (await svc.getChartTrend({ ...q, chartId })).data.months
+    const [flow, freq, openT, activeT] = await Promise.all(['monthlyFlow', 'frequencyFlow', 'registrationTenureFlow', 'registrationTenureActiveFlow'].map(trend))
+    const reasons = ['USER_CANCELLED', 'NO_BALANCE', 'ADMIN_DEACTIVATED', 'OTHER', 'UNKNOWN']
+    const total = (m) => m.buckets.reduce((n, b) => n + b.count, 0)
+    const bucket = (m, id) => m.buckets.find((b) => b.id === id).count
+    flow.forEach((m, i) => {
+      const deactivated = reasons.reduce((n, id) => n + bucket(m, id), 0)
+      expect(bucket(m, 'NEW') + bucket(m, 'RETURNING'), m.month).toBeGreaterThanOrEqual(m.activeEnd - m.activeStart)
+      expect(total(freq[i]), m.month).toBe(deactivated)
+      expect(total(activeT[i]), m.month).toBe(m.activeEnd)
+      // month end (the as-of day in the current month) = the Ümumi panel's Premium card
+      const day = m.month === AS_OF.slice(0, 7) ? AS_OF : addDays(`${flow[i + 1]?.month ?? m.month}-01`, -1)
+      expect(m.activeEnd, m.month).toBe(metric(day, 'premium_active'))
+      expect(total(openT[i]), m.month).toBe(metric(day, 'premium_active') + metric(day, 'premium_no_balance'))
+    })
+    expect(flow.at(-1).activeEnd).toBe(subscribed.parts.active)
+    expect(total(openT.at(-1))).toBe(open.total)
+
+    const c = Object.fromEntries((await svc.getCumulativeActivationMetrics(q)).data.buckets.map((b) => [b.id, b.count]))
+    expect(c.LAST_1M <= c.LAST_3M && c.LAST_3M <= c.LAST_6M && c.LAST_6M <= c.LAST_12M).toBe(true)
+    expect(c.LAST_12M + c.OLDER_1Y + c.UNKNOWN).toBe(subscribed.parts.active)
+
+    for (const [chartId, months] of [['monthlyFlow', flow], ['frequencyFlow', freq], ['registrationTenureFlow', openT], ['registrationTenureActiveFlow', activeT]]) {
+      const m = months.at(-1)
+      for (const b of m.buckets) {
+        const list = await svc.getLifecycleUsers({ ...q, chartId, categoryId: b.id, mode: m.month, limit: 1 })
+        expect(list.data.total, `${chartId} ${b.id}`).toBe(b.count)
+      }
+    }
+  }, 60_000)
+})
+
+describe('Silinən / Deaktiv edən = the analytics "Deaktiv olan" by the user / admin (user, 10.12.2026)', () => {
+  it('every tab, every month: Abunəliklər "Aktiv ikən" deletions = analytics İstifadəçi + Admin deaktiv edib + deactivated but Aktiv again at the month end', async () => {
+    const service0 = createAnalyticsService({ getDb: () => Promise.reject(new Error('no db')), now: () => new Date(`${DEMO_CONFIG.referenceDate}T12:00:00Z`) })
+    for (const service of ['PREMIUM', 'EXAM', 'VEHICLES', 'LICENSES']) {
+      const months = (await service0.getChartTrend({ dataset: 'demo', service, asOf: DEMO_CONFIG.referenceDate, population: 'ALL', chartId: 'monthlyFlow' })).data.months
+      for (const m of months.slice(-4)) {
+        const from = `${m.month}-01`
+        const to = m.partial ? DEMO_CONFIG.referenceDate : addDays(`${months[months.indexOf(m) + 1]?.month ?? m.month}-01`, -1)
+        const card = (await service0.getSubscriptionSummary({ dataset: 'demo', from, to, service })).data
+        const bucket = (id) => m.buckets.find((b) => b.id === id).count
+        expect(card.deletionsFromActive, `${service} ${m.month}`).toBe(bucket('USER_CANCELLED') + bucket('ADMIN_DEACTIVATED') + m.deactivatedBack)
+        expect(card.deletions, `${service} ${m.month}`).toBe(card.deletionsFromActive + card.deletionsFromNoBalance)
+      }
+    }
+  }, 120_000)
 })

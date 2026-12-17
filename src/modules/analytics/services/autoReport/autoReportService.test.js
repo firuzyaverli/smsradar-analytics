@@ -74,6 +74,13 @@ describe('Avto hesabat service', () => {
       expect(cards.buyers + cards.failedOnly).toBe(tried)
       expect(cards.repeatBuyers).toBeLessThanOrEqual(cards.buyers)
       expect(cards.repeatBuyers).toBeGreaterThan(0)
+      // like Premium: all users (= the panel's users_total) = never tried + tried
+      expect(cards.tried).toBe(tried)
+      expect(cards.users, asOf).toBe(metric(asOf, 'users_total'))
+      expect(cards.neverTried + cards.tried).toBe(cards.users)
+      // the buyers by package: only 3 AZN + only 6 AZN + both = buyers
+      expect(cards.buyersAzn3Only + cards.buyersAzn6Only + cards.buyersBoth, asOf).toBe(cards.buyers)
+      expect(cards.failedAzn3Only + cards.failedAzn6Only + cards.failedBoth, asOf).toBe(cards.failedOnly)
     }
   })
 
@@ -144,6 +151,12 @@ describe('Avto hesabat service', () => {
     const byPlate = (await svc.getAutoReportRows(q({ cardId: 'success', search: r.plate.toLowerCase() }))).data.rows
     expect(byPlate.length).toBeGreaterThan(0)
     expect(byPlate.every((x) => x.plate === r.plate)).toBe(true) // a plate's digits never match a phone
+    // phone (user, 12.12.2026): 0… / 994… / bare / spaced give the same rows
+    const local = r.phone.slice(3)
+    const ids = async (search) => (await svc.getAutoReportRows(q({ cardId: 'success', search, limit: 100_000 }))).data.rows.map((x) => x.rowId)
+    const by994 = await ids(r.phone)
+    expect(by994.length).toBeGreaterThan(0)
+    for (const term of [`0${local}`, local, `+994 ${local.slice(0, 2)} ${local.slice(2, 5)} ${local.slice(5, 7)} ${local.slice(7)}`]) expect(await ids(term), term).toEqual(by994)
     const buyers = (await svc.getAutoReportRows(q({ cardId: 'buyers', sort: { key: 'sold', dir: 'desc' }, limit: 10 }))).data.rows
     expect(buyers.map((u) => u.sold)).toEqual([...buyers.map((u) => u.sold)].sort((a, b) => b - a))
     expect(buyers.every((u) => u.sold === u.soldAzn3 + u.soldAzn6)).toBe(true)

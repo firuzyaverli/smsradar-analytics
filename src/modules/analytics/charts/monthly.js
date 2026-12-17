@@ -71,7 +71,7 @@ export function monthlyChart({ months, categories = monthAxisLabels(months), tit
     drillOf,
     tooltip: (i) => [...groupRows(i), ...footerOf(i).map((r, n) => ({ name: r.name, value: r.value, color: r.color, strong: true, divider: n === 0 }))],
     table: {
-      columns: [periodHeader, ...cols.map((c) => c[0]), ...footerCols(0).map((c) => c[0])],
+      columns: [periodHeader, ...cols.map((c) => c[0]), ...(months.length > 0 ? footerCols(0) : []).map((c) => c[0])],
       rows: months.map((_m, i) => [titles[i], ...cols.map((c) => formatNumber(c[1](i))), ...footerCols(i).map((c) => c[1])]),
     },
   }

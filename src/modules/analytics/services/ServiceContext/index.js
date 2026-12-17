@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { openAnalyticsDb } from '../../storage/db'
-import { createAnalyticsService } from '../analyticsService'
+import { lazyDb } from '../../storage/lazyDb'
+import { createLiveService } from '../worker/workerService'
 
 /** Injectable clock: tests pass a fixed `now`; DEMO never depends on it. */
 const ClockContext = createContext(() => new Date())
@@ -13,17 +13,31 @@ export function useClock() {
   return useContext(ClockContext)
 }
 
-/** Opens IndexedDB on first use only (DEMO-only sessions never touch it). */
-function lazyDb() {
-  let db = null
-  return () => (db ??= openAnalyticsDb())
-}
-
 const ServiceContext = createContext(null)
 
+const MINUTE = 60_000
+const minuteOf = (date) => Math.floor(date.getTime() / MINUTE) * MINUTE
+
+/**
+ * ONE base, ONE moment for the whole app (user, 10.12.2026): every page reads the same DEMO base
+ * as of the same minute, so the same number is the same everywhere. The moment is shared by all
+ * pages (opening another page does not move it); when the minute changes, a new service is made
+ * and every page on screen reloads together onto the new minute (the panel is live).
+ * The DEMO base is built and read in a Web Worker (worker/), so the page never freezes meanwhile.
+ */
 export function AnalyticsServiceProvider({ service, children }) {
-  const now = useClock()
-  const value = useMemo(() => service ?? createAnalyticsService({ getDb: lazyDb(), now }), [service, now])
+  const clock = useClock()
+  const [getDb] = useState(lazyDb)
+  const [moment, setMoment] = useState(() => minuteOf(clock()))
+  useEffect(() => {
+    if (service) return undefined
+    const id = setInterval(() => setMoment((m) => Math.max(m, minuteOf(clock()))), 5_000)
+    return () => clearInterval(id)
+  }, [service, clock])
+  const value = useMemo(
+    () => service ?? createLiveService({ getDb, momentMs: moment }),
+    [service, getDb, moment],
+  )
   return <ServiceContext.Provider value={value}>{children}</ServiceContext.Provider>
 }
 

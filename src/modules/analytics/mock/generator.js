@@ -31,7 +31,12 @@ export const DELETED_STATUSES = ['INACTIVE', 'CANCELLED']
 const STATUS_OF_CODE = [null, 'ACTIVE', 'INACTIVE', 'NO_BALANCE', 'PENDING', 'CANCELLED']
 const STATUS_CODE = Object.fromEntries(STATUS_OF_CODE.map((s, code) => [s, code]).slice(1))
 const ACTIVE_CODE = STATUS_CODE.ACTIVE
+const CANCELLED_CODE = STATUS_CODE.CANCELLED
+/** A subscription's daily draw at or above this changes nothing (per status code; see the daily lifecycle). */
+const QUIET_FROM = STATUS_OF_CODE.map((s) => ({ ACTIVE: 0.007, INACTIVE: 0.022, NO_BALANCE: 0.022, PENDING: 0.1 })[s] ?? 0)
 const DELETED_CODES = DELETED_STATUSES.map((s) => STATUS_CODE[s])
+/** Service cards' "Balans yoxdur": no money taken (Gözləmədə waits for the balance too). */
+const NO_BALANCE_CODES = [STATUS_CODE.NO_BALANCE, STATUS_CODE.PENDING]
 
 /** Users of the base registered up to this many days before the daily interval (`from`). */
 const BASELINE_REGISTRATION_DAYS = 700
@@ -60,6 +65,12 @@ function dailyQuota(total) {
   return out
 }
 
+/**
+ * Silinib: a constant chance per day that an account is deleted (≈ 4% of the users by now). Nothing of
+ * the base may depend on its last day: a day already shown never changes (user, 18.12.2026).
+ */
+const DAILY_ACCOUNT_DELETION = 0.00015
+
 const BASELINE_STATUS = [
   ['ACTIVE', 70],
   ['INACTIVE', 15],
@@ -69,6 +80,27 @@ const BASELINE_STATUS = [
 ]
 
 /** A charge either took the money (Uğurlu → Aktiv) or not (Uğursuz → Balans yoxdur); no other status exists. */
+/**
+ * Real system (user, 10.12.2026): a subscription is charged when its paid period ends, counted
+ * from the (re)activation — Premium, İmtahan and every vehicle 1 AZN per 30 days, every license
+ * (vəsiqə) 1 AZN per 90 days.
+ */
+export const PERIOD_DAYS = { PREMIUM: 30, EXAM: 30, VEHICLES: 30, LICENSES: 90 }
+export const CHARGE_AMOUNTS = { PREMIUM: 1, EXAM: 1, VEHICLES: 1, LICENSES: 1 }
+/**
+ * Where the money is taken from: the SMSRadar virtual balance, the operator (mobile) balance, or
+ * the card account when the user has added a card.
+ */
+const METHODS_WITH_CARD = [
+  ['BANK_CARD', 80],
+  ['VIRTUAL_BALANCE', 12],
+  ['MOBILE_BALANCE', 8],
+]
+const METHODS_WITHOUT_CARD = [
+  ['MOBILE_BALANCE', 75],
+  ['VIRTUAL_BALANCE', 25],
+]
+
 const CHARGE_STATUS_WEIGHTS = [
   ['SUCCESS', 89],
   ['FAILED', 11],
@@ -116,22 +148,34 @@ function plate(rng) {
   return `${rng.pick(PLATE_REGIONS)}-${letters}-${String(rng.int(1, 999)).padStart(3, '0')}`
 }
 
-/** UTC ms of a day's local midnight when the day has no offset change (null otherwise). */
-const dayStartCache = new Map()
-function dayStartMs(date) {
-  let start = dayStartCache.get(date)
-  if (start === undefined) {
-    const first = zonedTimeToUtc(date, 0).getTime()
-    start = zonedTimeToUtc(date, 86_399).getTime() - first === 86_399_000 ? first : null
-    dayStartCache.set(date, start)
+/**
+ * A local day in UTC: the second of the UTC day its midnight falls on and the two UTC dates it spans
+ * (null when the offset changes that day). The base has hundreds of thousands of instants: their ISO
+ * text is put together from this instead of a Date each.
+ */
+const utcDayCache = new Map()
+function utcDayOf(date) {
+  let day = utcDayCache.get(date)
+  if (day === undefined) {
+    const first = zonedTimeToUtc(date, 0)
+    const whole = zonedTimeToUtc(date, 86_399).getTime() - first.getTime() === 86_399_000
+    const start = first.toISOString()
+    const utcDate = start.slice(0, 10)
+    day = whole ? { offset: (first.getTime() - Date.parse(utcDate)) / 1000, dates: [utcDate, addDays(utcDate, 1)] } : null
+    utcDayCache.set(date, day)
   }
-  return start
+  return day
 }
+const twoDigits = Array.from({ length: 60 }, (_, n) => String(n).padStart(2, '0'))
 
 function instantOn(date, rng, minSecond = 0, maxSecond = 86_399) {
   const second = rng.int(minSecond, maxSecond)
-  const start = dayStartMs(date)
-  return (start === null ? zonedTimeToUtc(date, second) : new Date(start + second * 1000)).toISOString()
+  const day = utcDayOf(date)
+  if (!day) return zonedTimeToUtc(date, second).toISOString()
+  let t = day.offset + second
+  const utcDate = t < 86_400 ? day.dates[0] : day.dates[1]
+  if (t >= 86_400) t -= 86_400
+  return `${utcDate}T${twoDigits[Math.floor(t / 3600)]}:${twoDigits[Math.floor(t / 60) % 60]}:${twoDigits[t % 60]}.000Z`
 }
 
 function secondsOfDay(iso) {
@@ -184,15 +228,19 @@ function accountFields(
   // the fields below keep their values.
   rng.weighted(PRODUCT_STATUS_WEIGHTS)
   rng.weighted(PRODUCT_STATUS_WEIGHTS)
-  const deleted = rng.chance(0.04)
-  // Silinib: the day the account was deleted (registration day … the data's last day) — the
-  // "Ümumi istifadəçilər" chart splits each month-end into Aktiv / Deaktiv by it.
+  // Silinib: the day the account is deleted, drawn without looking at the data's last day; a later one
+  // has not happened yet. The "Ümumi istifadəçilər" chart splits each month-end into Aktiv / Deaktiv by it.
   const regDay = calendarDateOf(registeredAt)
-  const span = Math.max(0, diffDays(regDay, config.to))
+  const daysUntil = Math.floor(-Math.log(1 - rng.next()) / DAILY_ACCOUNT_DELETION)
+  const deleted = daysUntil <= diffDays(regDay, config.to)
+  const deletedOn = deleted ? addDays(regDay, daysUntil) : null
+  // The moment of the deletion (user, 10.12.2026): every subscription of the user is deleted then.
+  const deletedAt = deleted ? instantOn(deletedOn, rng, deletedOn === regDay ? Math.min(secondsOfDay(registeredAt) + 60, 86_399) : 0, 86_399) : null
   return {
     operator: operatorOf(phone),
     accountStatus: deleted ? 'DELETED' : 'ACTIVE',
-    deletedOn: deleted ? addDays(regDay, rng.int(0, span)) : null,
+    deletedOn,
+    deletedAt,
   }
 }
 
@@ -208,15 +256,29 @@ export function generateDemoDataset(config) {
 
   const users = []
   const usersByDay = days.map(() => [])
-  const userById = new Map()
   const vehicleAdditions = []
   const knownVehicles = []
   const subStates = []
+  // Subscriptions that can still change, in creation order (= the order of subStates). A deleted
+  // one (Ləğv) or one of a deleted account never changes and draws nothing: it leaves the daily
+  // loop and its remaining days are filled at once (the draws, so the data, stay the same).
+  const running = []
+  // What the daily loop reads of each subscription (by its index in subStates), as compact arrays: it
+  // passes over every running subscription every day, and almost all of them do not change.
+  const maxSubs = config.baseUsers * 6 + days.length * DAILY_NEW_SUBSCRIPTIONS[1]
+  const codeNow = new Uint8Array(maxSubs) // status code now
+  const chargeDay = new Int32Array(maxSubs) // day index of the next charge
+  const ownerGone = new Int32Array(maxSubs) // day index its owner's account is deleted on
+  const NEVER = 0x3fffffff
+  // Days on which an account is deleted.
+  const deletionDays = new Set()
   // Per interval day: indexes of the subscriptions whose status differs from the day before (or new).
   const changedByDay = days.map(() => [])
   const singleSubs = new Map()
   const subscriptionEvents = []
-  const chargeLog = []
+  const charges = []
+  // Attempts the log holds twice (the same transactionId): the lists count them once.
+  const repeated = new Set()
 
   const newUser = (registeredAt) => {
     const userId = String(nextUserId++)
@@ -230,9 +292,11 @@ export function generateDemoDataset(config) {
       cardFrom: null,
       cardUntil: null,
       cardFirstAt: null,
+      // Every card period { from, until } (until = removed that day; null = still on).
+      cardPeriods: [],
     }
     users.push(user)
-    userById.set(user.userId, user)
+    if (user.deletedOn) deletionDays.add(user.deletedOn)
     return user
   }
 
@@ -245,6 +309,11 @@ export function generateDemoDataset(config) {
     initialStatus,
     everActive,
   ) => {
+    // An account deleted before the interval: its subscriptions were deleted with it (created before).
+    if (createdDayIndex < 0 && user.deletedOn && user.deletedOn < config.from) {
+      initialStatus = 'CANCELLED'
+      if (createdAt >= user.deletedAt) createdAt = new Date(Math.floor((Date.parse(user.registeredAt) + Date.parse(user.deletedAt)) / 2000) * 1000).toISOString()
+    }
     const sub = {
       subscriptionId: String(nextSubscriptionId++),
       userId: user.userId,
@@ -254,19 +323,28 @@ export function generateDemoDataset(config) {
     }
     const state = {
       sub,
+      owner: user,
       maskedPhone: user.maskedPhone,
       status: initialStatus,
       everActive,
-      billingDay: rng.int(1, 31), // 1–31; billingDayIn() moves 29–31 to the last day of shorter months, so every day bills
       index: subStates.length,
       // Status before the interval (baseline subscriptions); 0 for the ones created in it.
       initialCode: createdDayIndex < 0 ? STATUS_CODE[initialStatus] : 0,
+      // Was it ever Aktiv before the interval? Read by the history (mock/history.js).
+      activeBefore: createdDayIndex < 0 && everActive,
       createdDayIndex,
       // Status code (STATUS_OF_CODE) at the end of each interval day; 0 = not created yet. Compact: the
-      // base has tens of thousands of subscriptions × hundreds of days.
+      // base has tens of thousands of subscriptions × hundreds of days. A change fills the rest of the days.
       statusByDay: new Uint8Array(days.length),
     }
+    if (createdDayIndex < 0) state.statusByDay.fill(state.initialCode)
+    codeNow[state.index] = STATUS_CODE[initialStatus]
+    // Real system: charged every 30 days from the (re)activation; a subscription open before the
+    // interval has its next charge somewhere in the first 30 days.
+    chargeDay[state.index] = createdDayIndex < 0 ? rng.int(0, PERIOD_DAYS[service] - 1) : NEVER
+    ownerGone[state.index] = user.deletedOn ? diffDays(config.from, user.deletedOn) : NEVER
     subStates.push(state)
+    running.push(state.index)
     if (SINGLE_SUBSCRIPTION_SERVICES.includes(service)) {
       const key = `${user.userId}:${service}`
       const list = singleSubs.get(key)
@@ -285,6 +363,7 @@ export function generateDemoDataset(config) {
 
   const transition = (s, eventType, status, at) => {
     subscriptionEvents.push({
+      eventId: '', // assigned at the end, in time order
       subscriptionId: s.sub.subscriptionId,
       userId: s.sub.userId,
       maskedPhone: s.maskedPhone,
@@ -298,13 +377,17 @@ export function generateDemoDataset(config) {
     })
     if (status === 'ACTIVE') s.everActive = true
     s.status = status
+    codeNow[s.index] = STATUS_CODE[status]
+    s.lastAt = at
   }
 
   const serviceObject = (service, user) => {
     switch (service) {
       case 'LICENSES': {
         const id = String(nextLicenseId++)
-        return { kind: 'LICENSE', id, display: `AZE ****${String(rng.int(0, 9999)).padStart(4, '0')}` }
+        // the whole number (user, 17.12.2026); its first half from the id, so the main PRNG sequence is unchanged
+        const half = (n) => String(n).padStart(4, '0')
+        return { kind: 'LICENSE', id, display: `AZE ${half(Math.floor(hash01(`license|${id}`) * 10_000))}${half(rng.int(0, 9999))}` }
       }
       case 'PREMIUM':
         return { kind: 'PREMIUM', id: user.userId, display: `Premium · User ${user.userId}` }
@@ -342,8 +425,8 @@ export function generateDemoDataset(config) {
       plate: vehicle.plate,
       subscriptionId: s.sub.subscriptionId,
       platform: user.platform,
-      status: initial,
-      addedAt,
+      status: s.status,
+      addedAt: s.sub.createdAt,
       additionType: type,
     })
     return s
@@ -358,7 +441,10 @@ export function generateDemoDataset(config) {
   for (let i = 0; i < config.baseUsers; i++) {
     const regDay = addDays(baselineDay, -rng.int(0, BASELINE_REGISTRATION_DAYS))
     const user = newUser(instantOn(regDay, rng))
-    if (rng.chance(0.35)) user.cardFrom = user.cardFirstAt = beforeInterval(regDay, rng.int(0, 30))
+    if (rng.chance(0.35)) {
+      user.cardFrom = user.cardFirstAt = beforeInterval(regDay, rng.int(0, 30))
+      user.cardPeriods.push({ from: user.cardFrom, until: null })
+    }
     const vehicleCount = rng.weighted([
       [0, 35],
       [1, 45],
@@ -391,24 +477,29 @@ export function generateDemoDataset(config) {
   // ---- Interval, day by day -----------------------------------------------------------------
   const activeUsersPool = [...users]
 
+  /** Is the user's account still there on `day` (not deleted that day or before)? */
+  const alive = (u, day) => !u.deletedOn || u.deletedOn > day
+
   days.forEach((day, dayIndex) => {
-    const dayOfMonth = Number(day.slice(8, 10))
-    const monthLength = billingDayIn(day, 31)
+    // A deleted account does nothing any more (no card, subscription, vehicle).
+    if (dayIndex === 0 || deletionDays.has(day)) {
+      let n = 0
+      for (const u of activeUsersPool) if (alive(u, day)) activeUsersPool[n++] = u
+      activeUsersPool.length = n
+    }
     // New registrations
     const newCount = rng.int(25, 60)
     for (let i = 0; i < newCount; i++) {
       // Registrations end by 23:00 so same-day activity can always follow the registration.
       const u = newUser(instantOn(day, rng, 0, 82_800))
       usersByDay[dayIndex]?.push(u)
-      activeUsersPool.push(u)
+      if (alive(u, day)) activeUsersPool.push(u)
     }
     /** Earliest second of `day` at which the user exists (registration time for today's users). */
     const after = (u) =>
       calendarDateOf(u.registeredAt) === day ? Math.min(secondsOfDay(u.registeredAt) + 60, 86_000) : 0
-    const pickUser = () => {
-      const todays = usersByDay[dayIndex] ?? []
-      return todays.length > 0 && rng.chance(0.35) ? rng.pick(todays) : rng.pick(activeUsersPool)
-    }
+    const todays = usersByDay[dayIndex].filter((u) => alive(u, day))
+    const pickUser = () => (todays.length > 0 && rng.chance(0.35) ? rng.pick(todays) : rng.pick(activeUsersPool))
 
     // Card changes
     for (let i = rng.int(5, 20); i > 0; i--) {
@@ -417,11 +508,15 @@ export function generateDemoDataset(config) {
         u.cardFrom = day
         u.cardUntil = null
         u.cardFirstAt ??= day
+        u.cardPeriods.push({ from: day, until: null })
       }
     }
     for (let i = rng.int(0, 4); i > 0; i--) {
       const u = rng.pick(activeUsersPool)
-      if (u.cardFrom && u.cardFrom < day && !u.cardUntil) u.cardUntil = day
+      if (u.cardFrom && u.cardFrom < day && !u.cardUntil) {
+        u.cardUntil = day
+        u.cardPeriods[u.cardPeriods.length - 1].until = day
+      }
     }
 
     // Created subscriptions: CREATED (null → PENDING) is a creation, not a status transition.
@@ -443,6 +538,7 @@ export function generateDemoDataset(config) {
     }
     for (const s of created) {
       subscriptionEvents.push({
+        eventId: '',
         subscriptionId: s.sub.subscriptionId,
         userId: s.sub.userId,
         maskedPhone: s.maskedPhone,
@@ -456,163 +552,256 @@ export function generateDemoDataset(config) {
       })
     }
 
+    /**
+     * One charge attempt of `s` at `chargedAt` (`status` forced, or drawn). Real system: the
+     * status follows the charge — success keeps / makes it Aktiv for the next period (30 days;
+     * licenses 90), a failed one (money not taken) makes it Balans yoxdur. 1 AZN per period.
+     */
+    const charge = (s, chargedAt, forced) => {
+      const user = s.owner
+      const hasCard = !!user.cardFrom && user.cardFrom <= day && (!user.cardUntil || user.cardUntil > day)
+      const method = rng.weighted(hasCard ? METHODS_WITH_CARD : METHODS_WITHOUT_CARD)
+      const status = forced ?? rng.weighted(CHARGE_STATUS_WEIGHTS)
+      let errorCode
+      if (status === 'FAILED') {
+        errorCode =
+          method === 'BANK_CARD'
+            ? rng.pick(['CARD_EXPIRED', 'PAYMENT_DECLINED', 'NETWORK_ERROR', 'TIMEOUT'])
+            : method === 'VIRTUAL_BALANCE'
+              ? 'INSUFFICIENT_BALANCE'
+              : rng.weighted([
+                ['INSUFFICIENT_BALANCE', 80],
+                ['OPERATOR_ERROR', 15],
+                ['TIMEOUT', 5],
+              ])
+      }
+      const attempt = {
+        transactionId: '', // assigned at the end, in time order
+        subscriptionId: s.sub.subscriptionId,
+        userId: s.sub.userId,
+        maskedPhone: s.maskedPhone,
+        service: s.sub.service,
+        status,
+        method,
+        chargedAt,
+        amount: CHARGE_AMOUNTS[s.sub.service],
+      }
+      if (errorCode) {
+        attempt.errorCode = errorCode
+        attempt.errorMessage = ERROR_CODE_LABELS[errorCode]
+      }
+      charges.push(attempt)
+      if (rng.chance(0.004)) repeated.add(attempt)
+      if (status === 'SUCCESS') chargeDay[s.index] = dayIndex + PERIOD_DAYS[s.sub.service]
+      return status
+    }
+    /** Made Aktiv only by a successful charge (first period, or the money came back). */
+    const activate = (s, eventType, at) => {
+      charge(s, at, 'SUCCESS')
+      transition(s, eventType, 'ACTIVE', at)
+    }
+
     // Daily lifecycle of every existing subscription: at most one transition per day.
-    for (const s of subStates) {
-      if (s.createdDayIndex > dayIndex) continue
-      const createdToday = s.createdDayIndex === dayIndex
+    let kept = 0
+    const firstOfToday = created.length ? created[0].index : NEVER // today's subscriptions have the last indexes
+    for (const k of running) {
+      const codeBefore = codeNow[k]
+      const ownerAlive = ownerGone[k] > dayIndex
+      // The one draw of an existing subscription's day; most days nothing happens to it.
+      let r = 0
+      if (ownerAlive && k < firstOfToday && codeBefore !== CANCELLED_CODE && !(codeBefore === ACTIVE_CODE && dayIndex >= chargeDay[k])) {
+        r = rng.next()
+        if (r >= QUIET_FROM[codeBefore]) {
+          running[kept++] = k
+          continue
+        }
+      }
+      const s = subStates[k]
+      const createdToday = k >= firstOfToday
       const notBefore = createdToday ? Math.min(secondsOfDay(s.sub.createdAt) + 60, 86_399) : 0
       const at = () => instantOn(day, rng, notBefore, 86_399)
+      const owner = s.owner
 
-      if (createdToday) {
-        if (rng.chance(0.85)) transition(s, 'SUBSCRIPTION_ACTIVATED', 'ACTIVE', at())
-      } else if (s.status === 'ACTIVE') {
-        // Charge on the billing day.
-        let deactivatedByCharge = false
-        if (dayOfMonth === Math.min(s.billingDay, monthLength)) {
-          const user = userById.get(s.sub.userId)
-          const hasCard = !!user?.cardFrom && user.cardFrom <= day && (!user.cardUntil || user.cardUntil > day)
-          const method = hasCard
-            ? rng.weighted([
-                ['BANK_CARD', 92],
-                ['MOBILE_BALANCE', 7],
-                ['OTHER', 1],
-              ])
-            : rng.weighted([
-                ['MOBILE_BALANCE', 97],
-                ['OTHER', 3],
-              ])
-          const status = rng.weighted(CHARGE_STATUS_WEIGHTS)
-          let errorCode
-          if (status === 'FAILED') {
-            errorCode =
-              method === 'BANK_CARD'
-                ? rng.pick(['CARD_EXPIRED', 'PAYMENT_DECLINED', 'NETWORK_ERROR', 'TIMEOUT'])
-                : rng.weighted([
-                    ['INSUFFICIENT_BALANCE', 80],
-                    ['OPERATOR_ERROR', 15],
-                    ['TIMEOUT', 5],
-                  ])
-          }
-          const chargedAt = instantOn(day, rng, 0, 40_000)
-          const attempt = {
-            subscriptionId: s.sub.subscriptionId,
-            userId: s.sub.userId,
-            maskedPhone: s.maskedPhone,
-            service: s.sub.service,
-            status,
-            method,
-            chargedAt,
-            ...(errorCode ? { errorCode, errorMessage: ERROR_CODE_LABELS[errorCode] } : {}),
-            dup: rng.chance(0.004),
-          }
-          chargeLog.push(attempt)
-          if (errorCode === 'INSUFFICIENT_BALANCE' && rng.chance(0.5)) {
-            transition(s, 'SUBSCRIPTION_DEACTIVATED', 'NO_BALANCE', instantOn(day, rng, 40_001, 86_399))
-            deactivatedByCharge = true
-          }
+      if (!ownerAlive) {
+        // The account is deleted (user, 10.12.2026): at that moment every subscription of the
+        // user is deleted (Ləğv edilib); afterwards nothing (no charge, no reactivation).
+        if (owner.deletedOn === day && !DELETED_STATUSES.includes(s.status)) {
+          const ms = Math.max(Date.parse(owner.deletedAt), s.lastAt ? Date.parse(s.lastAt) + 1000 : 0, Date.parse(s.sub.createdAt) + 1000)
+          transition(s, 'SUBSCRIPTION_CANCELLED', 'CANCELLED', new Date(ms).toISOString())
         }
-        if (!deactivatedByCharge) {
-          const r = rng.next()
+      } else if (createdToday) {
+        if (rng.chance(0.85)) activate(s, 'SUBSCRIPTION_ACTIVATED', at())
+      } else if (s.status === 'ACTIVE') {
+        // The 30-day charge: money not taken → Balans yoxdur.
+        let stoppedByCharge = false
+        if (dayIndex >= chargeDay[k]) {
+          if (charge(s, instantOn(day, rng, 0, 40_000)) === 'FAILED') {
+            transition(s, 'SUBSCRIPTION_EXPIRED', 'NO_BALANCE', instantOn(day, rng, 40_001, 86_399)) // the paid 30 days ended
+            stoppedByCharge = true
+          } else r = rng.next()
+        }
+        if (!stoppedByCharge) {
+          // The user / admin stops it (deactivated, deleted ~5 minutes later = Ləğv edilib).
           if (r < 0.006) transition(s, 'SUBSCRIPTION_DEACTIVATED', 'INACTIVE', at())
-          else if (r < 0.008) transition(s, 'SUBSCRIPTION_EXPIRED', 'NO_BALANCE', at()) // an ended period = Balans yoxdur (real system)
-          else if (r < 0.009) transition(s, 'SUBSCRIPTION_CANCELLED', 'CANCELLED', at())
+          else if (r < 0.007) transition(s, 'SUBSCRIPTION_CANCELLED', 'CANCELLED', at())
         }
       } else if (s.status === 'INACTIVE' || s.status === 'NO_BALANCE') {
-        const r = rng.next()
-        if (r < 0.02) {
+        // A deleted vehicle / license never comes back (Vəsiqələr: deleted ~5 minutes after
+        // deactivation, user 14.12.2026) — it can only be added again, as a new subscription. Only
+        // Balans yoxdur → Aktiv when the money comes.
+        const restorable = !((s.sub.service === 'VEHICLES' || s.sub.service === 'LICENSES') && s.status === 'INACTIVE')
+        if (r < 0.02 && restorable) {
           // A restored Premium/İmtahan subscription must not become a second open one.
           if (!hasOpenSingle(s.sub.userId, s.sub.service, s)) {
-            transition(s, s.everActive ? 'SUBSCRIPTION_REACTIVATED' : 'SUBSCRIPTION_ACTIVATED', 'ACTIVE', at())
+            // after another subscription of the user stopped today (never overlapping it)
+            let from = notBefore
+            for (const o of singleSubs.get(`${s.sub.userId}:${s.sub.service}`) ?? []) {
+              if (o !== s && o.lastAt && calendarDateOf(o.lastAt) === day) from = Math.max(from, Math.min(secondsOfDay(o.lastAt) + 1, 86_399))
+            }
+            activate(s, s.everActive ? 'SUBSCRIPTION_REACTIVATED' : 'SUBSCRIPTION_ACTIVATED', instantOn(day, rng, from, 86_399))
           }
-        } else if (r < 0.022) {
+        } else if (r < 0.022 && restorable) {
           // Cancellation of an already inactive subscription: not a deactivation (previousStatus ≠ ACTIVE).
           transition(s, 'SUBSCRIPTION_CANCELLED', 'CANCELLED', at())
         }
       } else if (s.status === 'PENDING') {
-        if (rng.chance(0.1)) transition(s, 'SUBSCRIPTION_ACTIVATED', 'ACTIVE', at())
+        if (r < 0.1) activate(s, 'SUBSCRIPTION_ACTIVATED', at())
       }
-      const code = STATUS_CODE[s.status]
-      s.statusByDay[dayIndex] = code
-      if (code !== (dayIndex > 0 ? s.statusByDay[dayIndex - 1] : s.initialCode)) changedByDay[dayIndex].push(s.index)
+      const code = codeNow[k]
+      if (createdToday || code !== codeBefore) {
+        s.statusByDay.fill(code, dayIndex)
+        changedByDay[dayIndex].push(k)
+      }
+      if (code !== CANCELLED_CODE && ownerAlive) running[kept++] = k
     }
+    running.length = kept
   })
 
-  // ---- IDs, ordered chronologically within each day ----------------------------------------
+  // ---- Time order and IDs -------------------------------------------------------------------
   // ISO instants of one format: code-point order = chronological (localeCompare is far slower).
   const byInstant = (get) => (a, b) => {
     const x = get(a)
     const y = get(b)
     return x < y ? -1 : x > y ? 1 : 0
   }
-
-  const eventCounters = new Map()
-  const nextEventId = (iso) => {
-    const d = datePart(calendarDateOf(iso))
-    const n = (eventCounters.get(d) ?? 0) + 1
-    eventCounters.set(d, n)
-    return `EVT-${d}-${String(n).padStart(6, '0')}`
-  }
-
-  ;
-  const pendingIds = []
-  const finalEvents = subscriptionEvents.map((e) => {
-    const ev = { eventId: '', ...e }
-    pendingIds.push({ at: e.occurredAt, assign: (id) => (ev.eventId = id) })
-    return ev
-  })
-  for (const v of vehicleAdditions) pendingIds.push({ at: v.addedAt, assign: (id) => (v.eventId = id) })
-  pendingIds.sort(byInstant((p) => p.at))
-  for (const p of pendingIds) p.assign(nextEventId(p.at))
-  finalEvents.sort(byInstant((e) => e.occurredAt))
+  subscriptionEvents.sort(byInstant((e) => e.occurredAt))
   vehicleAdditions.sort(byInstant((v) => v.addedAt))
-
-  const txCounters = new Map()
-  chargeLog.sort(byInstant((c) => c.chargedAt))
-  const finalChargeLog = []
-  for (const { dup, ...c } of chargeLog) {
-    const d = datePart(calendarDateOf(c.chargedAt))
-    const n = (txCounters.get(d) ?? 0) + 1
-    txCounters.set(d, n)
-    const attempt = { transactionId: `CHG-${d}-${String(n).padStart(6, '0')}`, ...c }
-    finalChargeLog.push(attempt)
-    if (dup) finalChargeLog.push({ ...attempt })
-  }
-  const charges = dedupeCharges(finalChargeLog)
+  assignEventIds(subscriptionEvents, vehicleAdditions)
+  charges.sort(byInstant((c) => c.chargedAt))
+  const chargeLog = chargeLogOf(charges, (c) => repeated.has(c))
   // Avto hesabat payment attempts (one-time reports, not subscriptions): their own PRNG.
   const autoReports = generateAutoReports(config, users)
 
-  // ---- Daily aggregates computed from the entities ------------------------------------------
-  const subById = new Map(subStates.map((s) => [s.sub.subscriptionId, s]))
-  const dayIndexOf = new Map(days.map((d, i) => [d, i]))
-  const premiumExamChanges = []
-  const { rows: dailyMetrics, entitiesByDay } = computeDailyMetrics({
+  return datasetOf({
     config,
+    generatedAt: fullBaseGeneratedAt(config),
     days,
     users,
     subStates,
     changedByDay,
-    premiumExamChanges,
     vehicleAdditions,
-    events: finalEvents,
+    events: subscriptionEvents,
+    chargeLog,
     charges,
     autoReports,
   })
+}
 
-  return {
+export const fullBaseGeneratedAt = (config) => zonedTimeToUtc(config.referenceDate, 18 * 3600).toISOString()
+
+/**
+ * Running number within the Baku day: `(iso) => 'YYYYMMDD-000001'` for instants in time order
+ * (one hour's date is reused: the offset is the same within an hour of the clock).
+ */
+function dayNumbering() {
+  let lastHour = ''
+  let day = ''
+  const counters = new Map()
+  return (iso) => {
+    const hour = iso.slice(0, 13)
+    if (hour !== lastHour) {
+      lastHour = hour
+      day = datePart(calendarDateOf(iso))
+    }
+    const n = (counters.get(day) ?? 0) + 1
+    counters.set(day, n)
+    return `${day}-${String(n).padStart(6, '0')}`
+  }
+}
+
+/** Event IDs in time order over the status events and the vehicle additions (both sorted by time), set in place. */
+export function assignEventIds(events, additions) {
+  const next = dayNumbering()
+  for (let i = 0, j = 0; i < events.length || j < additions.length; ) {
+    const e = events[i]
+    const v = additions[j]
+    // at the same instant the status event comes first
+    if (e && (!v || e.occurredAt <= v.addedAt)) {
+      e.eventId = `EVT-${next(e.occurredAt)}`
+      i++
+    } else {
+      v.eventId = `EVT-${next(v.addedAt)}`
+      j++
+    }
+  }
+}
+
+/** Sets the transaction IDs of the attempts (sorted by time) and returns the log, where a repeated attempt is twice. */
+export function chargeLogOf(charges, isRepeated) {
+  const next = dayNumbering()
+  const log = []
+  charges.forEach((c, i) => {
+    c.transactionId = `CHG-${next(c.chargedAt)}`
+    log.push(c)
+    if (isRepeated(c, i)) log.push({ ...c })
+  })
+  return log
+}
+
+/** The dataset object of a base (full, or cut at a moment): daily aggregates + lookups. */
+export function datasetOf({ config, generatedAt, days, users, subStates, changedByDay, vehicleAdditions, events, chargeLog, charges, autoReports }) {
+  const subById = new Map(subStates.map((s) => [s.sub.subscriptionId, s]))
+  const dayIndexOf = new Map(days.map((d, i) => [d, i]))
+  const premiumExamChanges = []
+  // On first use: the live app reads them only from the base cut at the moment, never from the full one.
+  let computed = null
+  const daily = () =>
+    (computed ??= computeDailyMetrics({
+      config,
+      generatedAt,
+      days,
+      users,
+      subStates,
+      changedByDay,
+      premiumExamChanges,
+      vehicleAdditions,
+      events,
+      charges,
+      autoReports,
+    }))
+
+  const ds = {
     config,
-    generatedAt: zonedTimeToUtc(config.referenceDate, 18 * 3600).toISOString(),
+    generatedAt,
     users,
     vehicleAdditions,
-    subscriptions: subStates.map((s) => s.sub),
-    subscriptionEvents: finalEvents,
-    chargeLog: finalChargeLog,
+    subscriptions: subStates.filter((s) => s.exists !== false).map((s) => s.sub),
+    subscriptionEvents: events,
+    chargeLog,
     charges,
     autoReports,
-    dailyMetrics,
+    get dailyMetrics() {
+      return daily().rows
+    },
     // Users (registration), vehicle additions, status events and charges per Baku day (Map date → items).
-    entitiesByDay,
+    get entitiesByDay() {
+      return daily().entitiesByDay
+    },
     // Users who became / stopped being active in both Premium and İmtahan (per day; Ümumi panel monthly chart).
-    premiumExamChanges,
+    get premiumExamChanges() {
+      daily()
+      return premiumExamChanges
+    },
     statusOn(subscriptionId, date) {
       const i = dayIndexOf.get(date)
       if (i === undefined) return null
@@ -629,15 +818,56 @@ export function generateDemoDataset(config) {
       return out
     },
   }
+  // the parts a cut at a moment starts from (not enumerable: not part of the data)
+  Object.defineProperty(ds, 'parts', { value: { days, subStates, changedByDay, subById } })
+  return ds
+}
+
+/**
+ * The base as of a moment of its last day (user, 10.12.2026: the real panel is live — today holds
+ * only what happened up to now). The day is drawn in full once (the same PRNG draws, so earlier
+ * numbers never change as time passes); whatever lies at/after `cutoff` has not happened yet:
+ * registrations, subscriptions, status changes, charges, vehicle additions, Avto hesabat payments.
+ * A subscription changes status at most once a day, so a removed change leaves it at its status
+ * of the day before. Cheap: lists are filtered and only the daily aggregates are recounted.
+ */
+function cutDemoDataset(full, cutoff) {
+  const { days, subStates, changedByDay, subById } = full.parts
+  const last = days.length - 1
+  const before = (iso) => iso < cutoff
+  const todayCode = new Map() // state → its status code at the cutoff (only the ones that change)
+  for (const e of full.subscriptionEvents) {
+    if (before(e.occurredAt)) continue
+    const s = subById.get(e.subscriptionId)
+    if (e.eventType === 'SUBSCRIPTION_CREATED') todayCode.set(s, 0) // not created yet
+    else if (todayCode.get(s) !== 0) todayCode.set(s, STATUS_CODE[e.previousStatus])
+  }
+  const cutStates = subStates.map((s) => {
+    if (!todayCode.has(s)) return s
+    const statusByDay = s.statusByDay.slice()
+    statusByDay[last] = todayCode.get(s)
+    return { ...s, statusByDay, exists: s.sub.createdAt < cutoff }
+  })
+  const cutChanged = [...changedByDay]
+  cutChanged[last] = changedByDay[last].filter((i) => cutStates[i].statusByDay[last] !== (last > 0 ? cutStates[i].statusByDay[last - 1] : cutStates[i].initialCode))
+  const chargeLog = full.chargeLog.filter((c) => before(c.chargedAt))
+  return datasetOf({
+    config: full.config,
+    generatedAt: cutoff,
+    days,
+    // an account deleted later today is not deleted yet
+    users: full.users.filter((u) => before(u.registeredAt)).map((u) => (u.deletedAt && !before(u.deletedAt) ? { ...u, accountStatus: 'ACTIVE', deletedOn: null, deletedAt: null } : u)),
+    subStates: cutStates,
+    changedByDay: cutChanged,
+    vehicleAdditions: full.vehicleAdditions.filter((v) => before(v.addedAt)),
+    events: full.subscriptionEvents.filter((e) => before(e.occurredAt)),
+    chargeLog,
+    charges: full.charges.filter((c) => before(c.chargedAt)), // a repeated attempt has the same time
+    autoReports: full.autoReports.filter((r) => before(r.attemptedAt)),
+  })
 }
 
 /** Keeps the first attempt per transactionId (spec §5/§12.4). */
-/** Billing day 29–31 falls on the month's last day in shorter months (no month is skipped). */
-export function billingDayIn(day, billingDay) {
-  const [y, m] = day.split('-').map(Number)
-  return Math.min(billingDay, new Date(Date.UTC(y, m, 0)).getUTCDate())
-}
-
 export function dedupeCharges(log) {
   const seen = new Set()
   const out = []
@@ -677,15 +907,17 @@ export function isDeactivation(e) {
 const SNAPSHOT_SERVICES = ['VEHICLES', 'PREMIUM', 'EXAM', 'LICENSES']
 const PREMIUM_INDEX = SNAPSHOT_SERVICES.indexOf('PREMIUM')
 const EXAM_INDEX = SNAPSHOT_SERVICES.indexOf('EXAM')
+const VEHICLES_INDEX = SNAPSHOT_SERVICES.indexOf('VEHICLES')
 
-function computeDailyMetrics({ config, days, users, subStates, changedByDay, premiumExamChanges, vehicleAdditions, events, charges, autoReports }) {
+function computeDailyMetrics({ config, generatedAt, days, users, subStates, changedByDay, premiumExamChanges, vehicleAdditions, events, charges, autoReports }) {
   const out = []
   const serviceOf = new Map(METRICS.map((m) => [m.key, m.service ?? '']))
   const push = (date, metricKey, value) => {
-    // Snapshots are computed the next day at 00:05 Baku; the reference day is provisional.
+    // Snapshots are computed the next day at 00:05 Baku; the reference day is provisional (as of
+    // the base's moment: the current minute in the live app).
     const updatedAt =
       date === config.referenceDate
-        ? zonedTimeToUtc(date, 18 * 3600).toISOString()
+        ? generatedAt
         : zonedTimeToUtc(addDays(date, 1), 300).toISOString()
     out.push({ datasetId: 'demo', date, metricKey, service: serviceOf.get(metricKey) ?? '', value, source: 'MOCK', updatedAt })
   }
@@ -716,6 +948,7 @@ function computeDailyMetrics({ config, days, users, subStates, changedByDay, pre
   const active = new Array(SNAPSHOT_SERVICES.length).fill(0)
   const inactive = new Array(SNAPSHOT_SERVICES.length).fill(0)
   const total = new Array(SNAPSHOT_SERVICES.length).fill(0)
+  const noBalance = new Array(SNAPSHOT_SERVICES.length).fill(0)
   // Premium + İmtahan aktiv: per user the active Premium / İmtahan subscriptions; `both` = users with both.
   const activePremium = new Int16Array(users.length)
   const activeExam = new Int16Array(users.length)
@@ -723,11 +956,36 @@ function computeDailyMetrics({ config, days, users, subStates, changedByDay, pre
   const isBoth = (u) => activePremium[u] > 0 && activeExam[u] > 0
   // Users whose Premium / İmtahan changed today → were they "both active" before the day?
   const touched = new Map()
+  // Premium / İmtahan count USERS by their last status (user, 09.12.2026 — the same on every page):
+  // per user the subscriptions that exist and the open ones (Aktiv / Balans yoxdur / Gözləmədə).
+  // Ümumi = users with a subscription; Deaktiv = users whose subscriptions are all deleted.
+  // Aktiv / Balans yoxdur stay per subscription — a user has at most one open one.
+  const userSubs = { [PREMIUM_INDEX]: new Int16Array(users.length), [EXAM_INDEX]: new Int16Array(users.length) }
+  const userOpen = { [PREMIUM_INDEX]: new Int16Array(users.length), [EXAM_INDEX]: new Int16Array(users.length) }
+  const userState = (x, u) => (userSubs[x][u] <= 0 ? 0 : userOpen[x][u] > 0 ? 1 : 2) // none / open / Deaktiv
   const apply = (k, code, sign) => {
     if (!code) return
     const x = serviceIndex[k]
-    total[x] += sign
-    if (code === DELETED_CODES[0] || code === DELETED_CODES[1]) inactive[x] += sign // Deaktiv = Deaktiv + Ləğv edilib
+    const deleted = code === DELETED_CODES[0] || code === DELETED_CODES[1]
+    const userUnit = (x === PREMIUM_INDEX || x === EXAM_INDEX) && subUser[k] >= 0
+    if (userUnit) {
+      const u = subUser[k]
+      const before = userState(x, u)
+      userSubs[x][u] += sign
+      if (!deleted) userOpen[x][u] += sign
+      const after = userState(x, u)
+      if (before !== after) {
+        total[x] += (after ? 1 : 0) - (before ? 1 : 0)
+        inactive[x] += (after === 2 ? 1 : 0) - (before === 2 ? 1 : 0)
+      }
+      if (deleted) return
+    } else if (deleted) inactive[x] += sign // Deaktiv = Deaktiv + Ləğv edilib (Avtomobillər: "Silinən")
+    // Avtomobillər only: a deactivated vehicle is deleted from the real DB → not in the total,
+    // Ümumi = Aktiv + Balans yoxdur; its *_inactive = "Silinən", every vehicle deleted so far
+    // (user, 12.12.2026). Vəsiqələr counts every status (Aktiv + Balans yoxdur + Deaktiv).
+    if (deleted && x === VEHICLES_INDEX) return
+    if (code === NO_BALANCE_CODES[0] || code === NO_BALANCE_CODES[1]) noBalance[x] += sign // Gözləmədə = waits for money
+    if (!userUnit) total[x] += sign
     if (code !== ACTIVE_CODE) return
     active[x] += sign
     if (x !== PREMIUM_INDEX && x !== EXAM_INDEX) return
@@ -751,7 +1009,10 @@ function computeDailyMetrics({ config, days, users, subStates, changedByDay, pre
   const registeredOn = new Map()
   const deletedOn = new Map()
   const firstCardOn = new Map()
-  const bump = (m, d) => m.set(d, (m.get(d) ?? 0) + 1)
+  // Aktiv kart: users with a card on at the end of the day; Silinmiş = Ümumi (ever added) − Aktiv.
+  let cardsOn = 0
+  const cardDelta = new Map()
+  const bump = (m, d, by = 1) => m.set(d, (m.get(d) ?? 0) + by)
   users.forEach((u) => {
     const reg = calendarDateOf(u.registeredAt)
     if (reg < days[0]) usersTotal++
@@ -761,10 +1022,18 @@ function computeDailyMetrics({ config, days, users, subStates, changedByDay, pre
     // Kart müştəriləri: added a card by the end of the day (cumulative, as on Ümumi statistika).
     if (u.cardFirstAt && u.cardFirstAt < days[0]) cardCustomers++
     else if (u.cardFirstAt) bump(firstCardOn, u.cardFirstAt)
+    for (const p of u.cardPeriods) {
+      if (p.from < days[0]) cardsOn++
+      else bump(cardDelta, p.from)
+      if (p.until && p.until < days[0]) cardsOn--
+      else if (p.until) bump(cardDelta, p.until, -1)
+    }
   })
 
   // Loto şansları: running total of successful Premium payments (one chance each).
   let lottery = 0
+  // …and the users who have at least one chance (= Ümumi statistika "Loto şansları" list, user 14.12.2026)
+  const lotteryUsers = new Set()
   // Avto hesabat: sold reports (successful payments) up to the day, the history before `from` included.
   const sold = { AZN_3: 0, AZN_6: 0 }
   for (const r of autoReports) if (isSoldReport(r) && calendarDateOf(r.attemptedAt) < days[0]) sold[r.package]++
@@ -783,6 +1052,7 @@ function computeDailyMetrics({ config, days, users, subStates, changedByDay, pre
     SNAPSHOT_SERVICES.forEach((service, x) => {
       const p = prefix[service]
       push(day, `${p}_active`, active[x] ?? 0)
+      push(day, `${p}_no_balance`, noBalance[x] ?? 0)
       push(day, `${p}_inactive`, inactive[x] ?? 0)
       push(day, `${p}_total`, total[x] ?? 0)
     })
@@ -795,6 +1065,9 @@ function computeDailyMetrics({ config, days, users, subStates, changedByDay, pre
     push(day, 'users_active', usersTotal - usersDeleted)
     push(day, 'users_inactive', usersDeleted)
     push(day, 'card_customers_total', cardCustomers)
+    cardsOn += cardDelta.get(day) ?? 0
+    push(day, 'card_customers_active', cardsOn)
+    push(day, 'card_customers_deleted', cardCustomers - cardsOn)
     // Avto hesabat: the day's payment attempts (flows) and the reports sold up to its end (cumulative).
     const reports = reportsByDay.get(day) ?? []
     const daySold = reports.filter(isSoldReport)
@@ -811,8 +1084,11 @@ function computeDailyMetrics({ config, days, users, subStates, changedByDay, pre
       push(day, `auto_report_successful_${suffix}`, okOfPkg)
       push(day, `auto_report_failed_${suffix}`, ofPkg.length - okOfPkg)
     }
-    lottery += (chargesByDay.get(day) ?? []).filter(isLotteryChance).length
+    const chances = (chargesByDay.get(day) ?? []).filter(isLotteryChance)
+    lottery += chances.length
+    for (const c of chances) lotteryUsers.add(c.userId)
     push(day, 'lottery_chances_total', lottery)
+    push(day, 'lottery_users_total', lotteryUsers.size)
     push(day, 'premium_exam_active_users', both)
 
     // Flows (daily)
@@ -836,11 +1112,38 @@ function computeDailyMetrics({ config, days, users, subStates, changedByDay, pre
 }
 
 const cache = new Map()
+/** Key of a full base: the same key = the same data (as long as the generator's code is the same). */
+export const fullKeyOf = (config) => `${config.seed}|${config.version}|${config.from}|${config.to}|${config.baseUsers}`
+/** Puts a full base read from the browser's store (baseStore.js) in place of generating it. */
+export const setStoredBase = (config, full) => cache.set(fullKeyOf(config), full)
 
 /** Memoized generator: refresh re-reads from the service, it never regenerates with a new seed. */
 export function getDemoDataset(config) {
-  const key = `${config.seed}|${config.version}|${config.from}|${config.to}|${config.baseUsers}`
-  let ds = cache.get(key)
-  if (!ds) cache.set(key, (ds = generateDemoDataset(config)))
+  const fullKey = fullKeyOf(config)
+  let full = cache.get(fullKey)
+  if (!full) cache.set(fullKey, (full = generateDemoDataset(config)))
+  const cutoff = cutoffOf(config)
+  if (!cutoff) return full
+  // a live base is cut again as time passes: keep only the latest few moments
+  const key = demoKeyOf(config)
+  let ds = cutCache.get(key)
+  if (!ds) {
+    if (cutCache.size >= 3) cutCache.delete(cutCache.keys().next().value)
+    cutCache.set(key, (ds = cutDemoDataset(full, cutoff)))
+  }
   return ds
+}
+const cutCache = new Map()
+
+/** Cache key of a DEMO base (with its current moment, when it is cut there). */
+export const demoKeyOf = (config) => `${config.seed}|${config.version}|${config.from}|${config.to}|${config.baseUsers}|${cutoffOf(config) ?? ''}`
+
+/**
+ * The moment the base is cut at (ISO) — only when `config.cutoffAt` falls on the data's last day
+ * (today); otherwise the last day is complete.
+ */
+export function cutoffOf(config) {
+  if (!config.cutoffAt) return null
+  const at = new Date(config.cutoffAt)
+  return calendarDateOf(at) === config.to ? at.toISOString() : null
 }

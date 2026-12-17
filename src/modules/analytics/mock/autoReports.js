@@ -48,22 +48,10 @@ const PLATE_LETTERS = [...'ABCDEFGHJKLMNPRSTUVXYZ']
 
 const plateOf = (rng) => `${rng.pick(PLATE_REGIONS)}-${rng.pick(PLATE_LETTERS)}${rng.pick(PLATE_LETTERS)}-${String(rng.int(1, 999)).padStart(3, '0')}`
 
-/** Poisson draw (Knuth) — λ stays small here (≤ ~30). */
-function poisson(rng, lambda) {
-  if (lambda <= 0) return 0
-  const limit = Math.exp(-lambda)
-  let k = 0
-  let p = rng.next()
-  while (p > limit) {
-    k += 1
-    p *= rng.next()
-  }
-  return k
-}
-
 /**
  * Report payment attempts of every user, from registration up to the end of `config.to`
- * (the whole history, like the subscription history), chronological, with transaction IDs.
+ * (the whole history, like the subscription history), chronological, with transaction IDs. The draws
+ * go forward in time and never look at the end, so a longer base only adds attempts after it.
  */
 export function generateAutoReports(config, users) {
   const endMs = zonedTimeToUtc(addDays(config.to, 1)).getTime() - 1000
@@ -71,21 +59,17 @@ export function generateAutoReports(config, users) {
   for (const u of users) {
     const rng = createRng((config.seed ^ Math.imul(Number(u.userId) + 7919, 0x85ebca6b)) >>> 0)
     const startMs = Date.parse(u.registeredAt) + 60_000
-    if (startMs >= endMs) continue
-    const span = endMs - startMs
-    const intents = []
-    if (rng.chance(AT_REGISTRATION)) intents.push(startMs + Math.floor(rng.next() * Math.min(span, 3 * DAY_MS)))
-    const rate = rng.weighted(BUYER_RATES)
-    for (let n = poisson(rng, (rate * span) / DAY_MS); n > 0; n--) intents.push(startMs + Math.floor(rng.next() * span))
-    intents.sort((a, b) => a - b)
-    for (const at of intents) {
+    // nothing after the account is deleted
+    const userEndMs = u.deletedAt ? Math.min(endMs, Date.parse(u.deletedAt) - 1000) : endMs
+    if (startMs >= userEndMs) continue
+    const buy = (at) => {
       const pkg = rng.weighted(PACKAGE_WEIGHTS)
       const plate = plateOf(rng)
       let t = at
-      for (let attempt = 1; attempt <= MAX_ATTEMPTS && t <= endMs; attempt++) {
+      for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         const ok = rng.chance(SUCCESS_RATE)
         const errorCode = ok ? null : rng.weighted(ERROR_WEIGHTS)
-        out.push({
+        if (t <= userEndMs) out.push({
           userId: u.userId,
           maskedPhone: u.maskedPhone,
           package: pkg,
@@ -99,8 +83,15 @@ export function generateAutoReports(config, users) {
         t += rng.int(60, 3600) * 1000
       }
     }
+    if (rng.chance(AT_REGISTRATION)) buy(startMs + Math.floor(rng.next() * 3 * DAY_MS))
+    const rate = rng.weighted(BUYER_RATES)
+    // the next check of a car comes after a random (exponential) gap
+    const next = (t) => t + Math.floor((-Math.log(1 - rng.next()) / rate) * DAY_MS)
+    if (rate > 0) for (let t = next(startMs); t <= userEndMs; t = next(t)) buy(t)
   }
-  out.sort((a, b) => a.attemptedAt.localeCompare(b.attemptedAt) || a.userId.localeCompare(b.userId))
+  // ISO instants / 6-digit ids: code-point order = localeCompare order, far faster.
+  const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0)
+  out.sort((a, b) => cmp(a.attemptedAt, b.attemptedAt) || cmp(a.userId, b.userId))
   const counters = new Map()
   return out.map((r) => {
     const d = calendarDateOf(r.attemptedAt).replaceAll('-', '')

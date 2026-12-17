@@ -11,16 +11,16 @@ describe('Avto hesabat chart data', () => {
     ])
     expect(data.categories).toEqual(['Noy', 'Dek'])
     expect(data.groups.map((g) => [g.label, g.series.map((s) => s.name)])).toEqual([
-      ['Uğurlu', ['3 AZN', '6 AZN']],
-      ['Uğursuz', ['3 AZN', '6 AZN']],
+      ['Uğurlu', ['Uğurlu 3 AZN', 'Uğurlu 6 AZN']],
+      ['Uğursuz', ['Uğursuz 3 AZN', 'Uğursuz 6 AZN']],
     ])
     expect(data.tooltip(0).map((r) => [r.name, r.value])).toEqual([
       ['Uğurlu', '14'],
-      ['3 AZN', '10'],
-      ['6 AZN', '4'],
+      ['Uğurlu 3 AZN', '10'],
+      ['Uğurlu 6 AZN', '4'],
       ['Uğursuz', '3'],
-      ['3 AZN', '2'],
-      ['6 AZN', '1'],
+      ['Uğursuz 3 AZN', '2'],
+      ['Uğursuz 6 AZN', '1'],
       ['Cəmi cəhd', '17'],
     ])
     expect(data.notes).toEqual([null, 'Ay hələ bitməyib — vəziyyət tarixinədək'])

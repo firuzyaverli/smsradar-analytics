@@ -9,13 +9,14 @@ import {
 } from '../../registry/autoReportMetrics'
 import { LIFECYCLE_DATASET, movementMonthsOf } from '../../registry/lifecycleMetrics'
 import { addDays, calendarDateOf, eachDay, isWithin } from '../../utils/dates'
+import { matchesFullPhone } from '../detailQueries'
 import { asOfCutoffMs } from '../lifecycle/periods'
 
 /**
  * Avto hesabat service (Abunəlik analitikası → "Avto hesabat" tab). Computed from the same base
  * as every panel (`demo`): its users and their report payment attempts. Everything is "up to the
  * as-of date" (its end, Asia/Baku). A backend can replace this module method by method — the
- * shapes are in docs/analytics/SERVICE_API.md.
+ * shapes are in docs/analytics/PROJECT_STATE.md §11.
  *
  * Input (source()): { reports: [{ transactionId, userId, package, amount, plate, status,
  * errorCode?, errorMessage?, attemptedAt }], users: Map(userId → { phone, maskedPhone,
@@ -72,29 +73,31 @@ export function createAutoReportService({ now, source }) {
       const cutoff = asOfCutoffMs(asOf)
       const attempts = []
       const byUser = new Map()
+      // every registered user (the same base as users_total), with or without an attempt
+      const blank = (userId, user) => ({
+        rowId: userId,
+        userId,
+        phone: user?.phone ?? '',
+        registeredAt: user?.registeredAt ?? null,
+        attempts: 0,
+        sold: 0,
+        failed: 0,
+        soldAzn3: 0,
+        soldAzn6: 0,
+        failedAzn3: 0,
+        failedAzn6: 0,
+        firstSoldAt: null,
+        lastSoldAt: null,
+        lastAttemptAt: null,
+      })
+      for (const [userId, user] of src.users) if (Date.parse(user.registeredAt) < cutoff) byUser.set(userId, blank(userId, user))
       for (const r of src.reports) {
         if (Date.parse(r.attemptedAt) >= cutoff) continue
         const user = src.users.get(r.userId)
         const row = { rowId: r.transactionId, ...r, phone: user?.phone ?? '', date: calendarDateOf(r.attemptedAt) }
         attempts.push(row)
         let u = byUser.get(r.userId)
-        if (!u) {
-          u = {
-            rowId: r.userId,
-            userId: r.userId,
-            phone: user?.phone ?? '',
-            registeredAt: user?.registeredAt ?? null,
-            attempts: 0,
-            sold: 0,
-            failed: 0,
-            soldAzn3: 0,
-            soldAzn6: 0,
-            firstSoldAt: null,
-            lastSoldAt: null,
-            lastAttemptAt: null,
-          }
-          byUser.set(r.userId, u)
-        }
+        if (!u) byUser.set(r.userId, (u = blank(r.userId, user)))
         u.attempts += 1
         u.lastAttemptAt = r.attemptedAt
         if (r.status === 'SUCCESS') {
@@ -103,7 +106,11 @@ export function createAutoReportService({ now, source }) {
           else u.soldAzn6 += 1
           u.firstSoldAt ??= r.attemptedAt
           u.lastSoldAt = r.attemptedAt
-        } else u.failed += 1
+        } else {
+          u.failed += 1
+          if (r.package === 'AZN_3') u.failedAzn3 += 1
+          else u.failedAzn6 += 1
+        }
       }
       st = { src, attempts, users: [...byUser.values()] }
       cache.set(asOf, st)
@@ -132,8 +139,8 @@ export function createAutoReportService({ now, source }) {
   return {
     /**
      * Cards up to the as-of date: attempt cards (total, success, failed, successAzn3,
-     * successAzn6 — total = success + failed, success = 3 AZN + 6 AZN) and user cards (buyers,
-     * repeatBuyers, failedOnly).
+     * successAzn6 — total = success + failed, success = 3 AZN + 6 AZN) and user cards (users =
+     * every registered user = neverTried + tried; tried = buyers + failedOnly; repeatBuyers ⊂ buyers).
      */
     getAutoReportSummary: (q) =>
       run(q, null, ({ attempts, users }) => ({
@@ -195,13 +202,12 @@ export function createAutoReportService({ now, source }) {
         else rows = []
         const term = (q.search ?? '').trim()
         if (term) {
-          // A phone is searched only by a digits-only term: a plate's digits ("99-BA-958") must not match phones.
-          const digits = /^[\d\s+()-]+$/.test(term) ? term.replace(/\D/g, '') : ''
+          // phone: 0… / 994… / bare digits alike (matchesFullPhone); a plate's digits never match phones
           const upper = term.toUpperCase()
           rows = rows.filter(
             (r) =>
               r.userId.includes(term) ||
-              (digits !== '' && r.phone.includes(digits)) ||
+              matchesFullPhone(r.phone, term) ||
               Boolean(r.transactionId?.toUpperCase().includes(upper)) ||
               Boolean(r.plate?.toUpperCase().includes(upper)),
           )

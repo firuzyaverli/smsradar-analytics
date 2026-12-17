@@ -2,6 +2,9 @@ import { X } from 'lucide-react'
 import { useEffect, useId, useRef } from 'react'
 import { createPortal } from 'react-dom'
 
+/** Open modals, the top one last: Escape closes only the top one (a drawer's Info, then the drawer). */
+const openModals = []
+
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
@@ -21,6 +24,22 @@ export function Modal({ title, onClose, closable = true, footer, children, size 
     closableRef.current = closable
   })
 
+  // Escape anywhere on the page closes the top modal — also when the focus left it (bug 11).
+  useEffect(() => {
+    const me = {}
+    openModals.push(me)
+    const onDocKey = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || openModals.at(-1) !== me) return
+      e.preventDefault()
+      if (closableRef.current) closeRef.current()
+    }
+    document.addEventListener('keydown', onDocKey)
+    return () => {
+      document.removeEventListener('keydown', onDocKey)
+      openModals.splice(openModals.indexOf(me), 1)
+    }
+  }, [])
+
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const dialog = dialogRef.current
@@ -35,11 +54,6 @@ export function Modal({ title, onClose, closable = true, footer, children, size 
   }, [])
 
   const onKeyDown = (e) => {
-    if (e.key === 'Escape') {
-      e.stopPropagation()
-      if (closableRef.current) closeRef.current()
-      return
-    }
     if (e.key !== 'Tab' || !dialogRef.current) return
     const items = [...dialogRef.current.querySelectorAll(FOCUSABLE)]
     if (items.length === 0) {

@@ -1,15 +1,16 @@
-import { FileSearch, Repeat, UserCheck, UserX } from 'lucide-react'
+import { Package, UserPlus, UserRound } from 'lucide-react'
 import { useId, useMemo, useState } from 'react'
-import { ordinalColors } from '../../../charts/palette'
 import { KPI_CARD_CLASS, KpiHead, KpiWatermark } from '../../../components'
+import { LIFECYCLE_CATEGORY_COLORS, ordinalColors } from '../../../charts/palette'
 import { useServiceQuery } from '../../../hooks/useServiceQuery'
-import { AUTO_REPORT_CHARTS, AUTO_REPORT_USER_CARDS } from '../../../registry/autoReportMetrics'
+import { AUTO_REPORT_CHARTS, autoReportCardById } from '../../../registry/autoReportMetrics'
 import { useAnalyticsService } from '../../../services/ServiceContext'
-import { formatDisplayDate } from '../../../utils/dates'
+import { formatDisplayDate, liveMomentLabel } from '../../../utils/dates'
 import { formatNumber } from '../../../utils/format'
 import { autoReportDailyData, autoReportMonthlyData } from '../autoReportModel'
 import { formatShare, monthLabel } from '../model'
 import { MonthlyCard } from '../MonthlyCard'
+import { breakdownRow, TreeCard, wholeCardClick } from '../TreeCard'
 
 /**
  * Avto hesabat tab: a one-time paid report on a car's history (3 AZN / 6 AZN) — not a
@@ -18,14 +19,10 @@ import { MonthlyCard } from '../MonthlyCard'
  * the user cards count who bought. Every number opens its list (same predicate as the count).
  */
 
-const [SUCCESS_DOT, SUCCESS_DARK] = ordinalColors(2, 'blue')
+const [, SUCCESS_DARK] = ordinalColors(2, 'blue')
 const [, FAILED_DOT] = ordinalColors(2, 'orange')
-
-const USER_CARD_LOOK = {
-  buyers: { icon: UserCheck, tone: 'blue' },
-  repeatBuyers: { icon: Repeat, tone: 'violet' },
-  failedOnly: { icon: UserX, tone: 'red' },
-}
+const [FAILED_LIGHT, FAILED_MID] = ordinalColors(3, 'orange')
+const [AZN3_DOT, BOTH_DOT, AZN6_DOT] = ordinalColors(3, 'blue')
 
 /** Query state: keeps the previous result while reloading (stable layout). */
 function useQuery(load, refreshToken) {
@@ -39,19 +36,17 @@ const stateOf = (q) => (q.error ? 'ERROR' : !q.result ? 'LOADING' : q.result.ava
 export function AutoReportContent({ result, query, refreshToken, canDrill, onDrill }) {
   const { cards } = result.data
   const drill = canDrill ? onDrill : null
+  const service = useAnalyticsService()
+  const moment = liveMomentLabel(query.asOf, result.generatedAt, service.isLive) ?? `${formatDisplayDate(query.asOf)} günün sonu`
   return (
     <>
       <p className="-mt-2 text-caption text-text-secondary">
-        Avto hesabat · {formatDisplayDate(query.asOf)} günün sonu (Bakı vaxtı). Abunəlik deyil, birdəfəlik ödənişdir: istifadəçi maşının
-        tarixçəsini yoxlamaq üçün 3 AZN və ya 6 AZN ödəyir. Hər ödəniş cəhdi ayrıca sayılır, bir istifadəçi bir neçə maşını yoxlaya bilər.
+        Avto hesabat · {moment} (Bakı vaxtı). Abunəlik deyil, birdəfəlik ödənişdir: istifadəçi maşının
+        tarixçəsini yoxlamaq üçün 3 AZN və ya 6 AZN ödəyir. Kartlar istifadəçiləri sayır (hər adam bir dəfə), qrafiklər isə ödəniş cəhdlərini.
         {canDrill ? ' Siyahını görmək üçün karta və ya qrafikdəki sütuna klikləyin.' : ''}
       </p>
-      <AttemptsCard cards={cards} onDrill={drill} />
-      <section aria-label="Avto hesabat — istifadəçilər" className="grid grid-cols-1 gap-[var(--layout-gap)] sm:grid-cols-2 xl:grid-cols-3">
-        {AUTO_REPORT_USER_CARDS.map((card) => (
-          <UserCard key={card.id} card={card} cards={cards} onDrill={drill} />
-        ))}
-      </section>
+      <UsersTreeCard cards={cards} onDrill={drill} />
+      <TriedByPackageCard cards={cards} onDrill={drill} />
       <section aria-label="Avto hesabat qrafikləri" className="grid grid-cols-1 gap-[var(--layout-gap)]">
         <MonthlyAttempts query={query} refreshToken={refreshToken} onDrill={drill} />
         <DailyAttempts query={query} refreshToken={refreshToken} onDrill={drill} />
@@ -60,113 +55,114 @@ export function AutoReportContent({ result, query, refreshToken, canDrill, onDri
   )
 }
 
-const rowClass = 'flex w-full items-center justify-between gap-3 rounded-[var(--radius-control)] border border-border px-3 py-2 text-left'
-
-/** One clickable figure of the attempts card (label, note, count, share). */
-function Part({ id, label, note, count, base, dot, onDrill }) {
-  const content = (
+/**
+ * Like Premium (user, 10.12.2026): all users (= the Ümumi panel) → never tried + tried; tried =
+ * bought at least one report + tried but never bought. Every number opens its list.
+ */
+function UsersTreeCard({ cards, onDrill }) {
+  const item = (id, extra = {}) => {
+    const card = autoReportCardById(id)
+    return { id, label: card.label, note: card.description, count: cards[id], drill: { cardId: id }, attrs: { 'data-card': id }, ...extra }
+  }
+  const repeat = autoReportCardById('repeatBuyers')
+  const repeatText = (
     <>
-      <span className="flex min-w-0 items-start gap-2">
-        <span className="mt-1.5 size-2 shrink-0 rounded-full" style={{ background: dot }} aria-hidden="true" />
-        <span className="min-w-0">
-          <span className="block text-body text-text-primary">{label}</span>
-          <span className="block text-caption text-text-secondary">{note}</span>
-        </span>
-      </span>
-      <span className="shrink-0 text-right">
-        <span className="block text-section-title font-bold tabular-nums text-text-primary" data-value={count}>
-          {formatNumber(count)}
-        </span>
-        <span className="block text-caption text-text-secondary">{formatShare(count, base)}</span>
-      </span>
+      {repeat.label}:{' '}
+      <span className="font-semibold tabular-nums text-text-primary" data-value={cards.repeatBuyers}>
+        {formatNumber(cards.repeatBuyers)}
+      </span>{' '}
+      ({formatShare(cards.repeatBuyers, cards.buyers)} hesabat alanlardan)
     </>
   )
-  return (
-    <li data-total-part={id}>
-      {onDrill && count > 0 ? (
-        <button type="button" onClick={() => onDrill({ cardId: id })} aria-label={`${label}: ${formatNumber(count)} — siyahını aç`} className={`${rowClass} hover:bg-neutral-bg`}>
-          {content}
+  const footer = (
+    <span data-card="repeatBuyers">
+      {onDrill && cards.repeatBuyers > 0 ? (
+        <button type="button" onClick={() => onDrill({ cardId: 'repeatBuyers' })} aria-label={`${repeat.label}: ${formatNumber(cards.repeatBuyers)} — siyahını aç`} className="text-left underline-offset-2 hover:underline">
+          {repeatText}
         </button>
       ) : (
-        <div className={rowClass}>{content}</div>
+        repeatText
       )}
-    </li>
+    </span>
+  )
+  return (
+    <TreeCard
+      dataCard="users"
+      heading="Ümumi saydan"
+      head={{ icon: UserRound, tone: 'blue', label: 'Ümumi istifadəçilər', caption: 'Bütün istifadəçilər', count: cards.users, drill: { cardId: 'users' } }}
+      leaves={[item('neverTried', { dot: LIFECYCLE_CATEGORY_COLORS.userBase.NEVER_SUBSCRIBED })]}
+      group={{
+        ...item('tried'),
+        icon: UserPlus,
+        note: 'ən azı bir ödəniş cəhdi · aşağıda nəticəsi',
+        parts: [item('buyers', { dot: SUCCESS_DARK }), item('failedOnly', { dot: FAILED_DOT })],
+        footer,
+      }}
+      canDrill={Boolean(onDrill)}
+      onDrill={onDrill}
+    />
   )
 }
 
-/** "Ümumi ödəniş cəhdləri" = Uğurlu + Uğursuz; Uğurlu = 3 AZN + 6 AZN. */
-function AttemptsCard({ cards, onDrill }) {
-  const head = (
-    <KpiHead icon={FileSearch} tone="blue" value={formatNumber(cards.total)} valueAttr={String(cards.total)} label="Ümumi ödəniş cəhdləri" caption="Uğurlu + uğursuz, vəziyyət tarixinədək" />
+/**
+ * Everyone who tried (the same people as above) by package (user, 10.12.2026): Hesabat alanlar =
+ * only 3 AZN + only 6 AZN + both (bought); Ala bilməyənlər = the same by the package they tried.
+ * Every number opens its list.
+ */
+function TriedByPackageCard({ cards, onDrill }) {
+  const action = (id) => (onDrill && cards[id] > 0 ? () => onDrill({ cardId: id }) : null)
+  const column = (groupId, title, ids, dots) => (
+    <div className="min-w-0 flex-1" data-package-group={groupId}>
+      <h2 className="mb-2 flex items-baseline justify-between gap-2 text-caption font-semibold text-text-secondary">
+        <span>{title}</span>
+        <span className="tabular-nums text-text-primary" data-value={cards[groupId]}>
+          {formatNumber(cards[groupId])}
+        </span>
+      </h2>
+      <ul className="grid grid-cols-1 gap-2">
+        {ids.map((id, k) => {
+          const card = autoReportCardById(id)
+          return breakdownRow({
+            key: id,
+            label: card.label,
+            note: card.description,
+            count: cards[id],
+            total: cards[groupId],
+            dot: dots[k],
+            action: action(id),
+            actionLabel: `${title} — ${card.label}: ${formatNumber(cards[id])} — siyahını aç`,
+            attrs: { 'data-card': id },
+          })
+        })}
+      </ul>
+    </div>
   )
+  const headAction = action('tried')
+  const head = <KpiHead icon={Package} tone="blue" value={formatNumber(cards.tried)} valueAttr={String(cards.tried)} label="Cəhd edənlər — paketə görə" caption="Yuxarıdakı cəhd edənlər: aldıqları və ya ala bilmədikləri paket" />
   return (
-    <section aria-label="Ümumi ödəniş cəhdləri" className={KPI_CARD_CLASS} data-card="total">
+    <section aria-label="Cəhd edənlər — paketə görə" className={`${KPI_CARD_CLASS} ${headAction ? 'cursor-pointer' : ''}`} data-card="triedByPackage" {...wholeCardClick(headAction)}>
       <KpiWatermark />
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
         <div className="lg:w-64 lg:shrink-0">
-          {onDrill && cards.total > 0 ? (
-            <button
-              type="button"
-              onClick={() => onDrill({ cardId: 'total' })}
-              aria-label={`Ümumi ödəniş cəhdləri: ${formatNumber(cards.total)} — siyahını aç`}
-              className="-m-2 rounded-xl p-2 text-left hover:bg-neutral-bg/60"
-            >
+          {headAction ? (
+            <button type="button" onClick={headAction} aria-label={`Cəhd edənlər: ${formatNumber(cards.tried)} — siyahını aç`} className="-m-2 block w-[calc(100%+1rem)] rounded-xl p-2 text-left hover:bg-neutral-bg/60">
               {head}
             </button>
           ) : (
             head
           )}
         </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-3 lg:flex-row">
-          <div className="min-w-0 flex-1">
-            <h2 className="mb-2 text-caption font-semibold text-text-secondary">Ümumi cəhdlərdən</h2>
-            <ul className="grid grid-cols-1 gap-2">
-              <Part id="success" label="Uğurlu" note="pulu çıxıb, hesabat verilib" count={cards.success} base={cards.total} dot={SUCCESS_DARK} onDrill={onDrill} />
-              <Part id="failed" label="Uğursuz" note="pulu çıxmayıb" count={cards.failed} base={cards.total} dot={FAILED_DOT} onDrill={onDrill} />
-            </ul>
+        <div className="flex min-w-0 flex-1 flex-col gap-3">
+          <div className="flex flex-col gap-3 lg:flex-row">
+            {column('buyers', 'Hesabat alanlar', ['buyersAzn3Only', 'buyersAzn6Only', 'buyersBoth'], [AZN3_DOT, AZN6_DOT, BOTH_DOT])}
+            {column('failedOnly', 'Ala bilməyənlər (cəhd etdiyi paket)', ['failedAzn3Only', 'failedAzn6Only', 'failedBoth'], [FAILED_LIGHT, FAILED_DOT, FAILED_MID])}
           </div>
-          <div className="min-w-0 flex-1">
-            <h2 className="mb-2 text-caption font-semibold text-text-secondary">Uğurlu (satılan hesabatlar) — paketə görə</h2>
-            <ul className="grid grid-cols-1 gap-2">
-              <Part id="successAzn3" label="3 AZN" note="satılan 3 AZN-lik hesabat" count={cards.successAzn3} base={cards.success} dot={SUCCESS_DOT} onDrill={onDrill} />
-              <Part id="successAzn6" label="6 AZN" note="satılan 6 AZN-lik hesabat" count={cards.successAzn6} base={cards.success} dot={SUCCESS_DARK} onDrill={onDrill} />
-            </ul>
-          </div>
+          <p className="px-1 text-caption text-text-secondary">
+            Faiz — öz sütununa görə. Hər sütunda üçünün cəmi = sütunun sayı; iki sütunun cəmi = cəhd edənlər ({formatNumber(cards.tried)}).
+          </p>
         </div>
       </div>
     </section>
-  )
-}
-
-/** How a user card relates to the others (buyers + failedOnly = everyone who tried). */
-function userRelation(id, cards) {
-  const tried = cards.buyers + cards.failedOnly
-  if (id === 'repeatBuyers') return `${formatNumber(cards.buyers)} "hesabat alan" içindən · ${formatShare(cards.repeatBuyers, cards.buyers)}`
-  return `Cəhd edən ${formatNumber(tried)} istifadəçinin ${formatShare(cards[id], tried)}-i`
-}
-
-function UserCard({ card, cards, onDrill }) {
-  const look = USER_CARD_LOOK[card.id]
-  const value = cards[card.id]
-  const body = (
-    <>
-      <KpiHead icon={look.icon} tone={look.tone} value={formatNumber(value)} valueAttr={String(value)} label={card.label} caption={card.description} />
-      <p className="mt-3 border-t border-border pt-2 text-caption font-medium text-text-primary" data-relation={card.id}>
-        {userRelation(card.id, cards)}
-      </p>
-    </>
-  )
-  return (
-    <div className={KPI_CARD_CLASS} data-card={card.id}>
-      <KpiWatermark />
-      {onDrill && value > 0 ? (
-        <button type="button" onClick={() => onDrill({ cardId: card.id })} aria-label={`${card.label}: ${formatNumber(value)} — siyahını aç`} className="-m-2 rounded-xl p-2 text-left hover:bg-neutral-bg/60">
-          {body}
-        </button>
-      ) : (
-        body
-      )}
-    </div>
   )
 }
 

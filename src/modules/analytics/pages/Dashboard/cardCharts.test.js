@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DEMO_CONFIG } from '../../mock/config'
 import { getDemoDataset } from '../../mock/generator'
 import { formatNumber } from '../../utils/format'
-import { buildCardCharts, CARD_CHARTS, CARD_CHART_KEYS, HIDDEN_CARD_CHARTS, windowStart } from './cardCharts'
+import { buildCardCharts, cardChartsNote, CARD_CHARTS, CARD_CHART_KEYS, chartIdOfCard, HIDDEN_CARD_CHARTS, windowStart } from './cardCharts'
 import { buildStatCards } from './cards'
 
 const ds = getDemoDataset(DEMO_CONFIG)
@@ -13,10 +13,13 @@ const byId = (id) => charts.find((c) => c.id === id)
 const valueOf = (key, date) => ds.dailyMetrics.find((m) => m.metricKey === key && m.date === date)?.value
 
 describe('Ümumi panel charts = the cards month by month', () => {
-  it('one chart per card (except the hidden ones), in the cards\' order, over the last 12 months', () => {
+  it('one chart per card (except the hidden ones; Aktivləşən + Deaktiv olan share one), in the cards\' order, over the last 12 months', () => {
     const cards = buildStatCards(rowsOf(DEMO_CONFIG.from, TO), 'demo', { from: DEMO_CONFIG.from, to: TO })
     expect(HIDDEN_CARD_CHARTS).toEqual(['premium_exam'])
-    expect(CARD_CHARTS.map((c) => c.id)).toEqual(cards.map((c) => c.id).filter((id) => !HIDDEN_CARD_CHARTS.includes(id)))
+    const visible = cards.map((c) => c.id).filter((id) => !HIDDEN_CARD_CHARTS.includes(id))
+    expect(CARD_CHARTS.map((c) => c.id)).toEqual([...new Set(visible.map(chartIdOfCard))])
+    expect(chartIdOfCard('activated')).toBe('subscription_flow')
+    expect(chartIdOfCard('deactivated')).toBe('subscription_flow')
     expect(months).toHaveLength(12)
     expect(months.at(-1)).toBe(TO.slice(0, 7))
     for (const c of charts) expect(c.availability, c.id).toBe('SUCCESS')
@@ -25,15 +28,15 @@ describe('Ümumi panel charts = the cards month by month', () => {
   it('the last month = the card (snapshot on the range\'s last day, flows summed over the year)', () => {
     const cards = buildStatCards(rowsOf(`${months[0]}-01`, TO), 'demo', { from: `${months[0]}-01`, to: TO })
     for (const card of cards.filter((c) => !HIDDEN_CARD_CHARTS.includes(c.id))) {
-      const chart = byId(card.id)
+      const chart = byId(chartIdOfCard(card.id))
       const last = months.length - 1
       const rows = chart.data.tooltip(last)
       if (card.kind === 'SNAPSHOT') {
         // Headline (total / single value) and its parts, as on the card.
-        expect(rows[0].value, card.id).toBe(formatNumber(card.id.match(/^(vehicles|premium|exam|licenses)$/) ? card.values[2].value : card.values[0].value))
-        if (card.values.length > 1) {
-          expect(rows.find((r) => r.name === 'Aktiv abunəliklər').value, card.id).toBe(formatNumber(card.values[0].value))
-          expect(rows.find((r) => r.name === 'Deaktiv abunəliklər').value, card.id).toBe(formatNumber(card.values[1].value))
+        // The card's big number is its last value (Ümumi …; a one-value card: that value).
+        expect(rows[0].value, card.id).toBe(formatNumber(card.values.at(-1).value))
+        for (const part of card.values.slice(0, -1)) {
+          expect(rows.find((r) => r.name === part.label)?.value, `${card.id}: ${part.label}`).toBe(formatNumber(part.value))
         }
       } else {
         const sum = (id) => chart.data.series.find((s) => s.id === id).data.reduce((n, v) => n + v, 0)
@@ -43,31 +46,42 @@ describe('Ümumi panel charts = the cards month by month', () => {
           const totals = months.map((_m, i) => chart.data.tooltip(i)[0].value)
           expect(totals.at(-1)).toBe(formatNumber(chart.data.series.reduce((n, s) => n + s.data[last], 0)))
         } else {
-          expect(sum(chart.data.series[0].id), card.id).toBe(card.values[0].value)
+          // the card's own series (a shared chart: the one named like the card)
+          const own = chart.data.series.find((s) => s.name === card.title) ?? chart.data.series[0]
+          expect(sum(own.id), card.id).toBe(card.values[0].value)
         }
       }
     }
   })
 
+  it('Aktivləşən + Deaktiv olan: one chart, a column each (side by side, not stacked), each its own month sum', () => {
+    const flow = byId('subscription_flow').data
+    expect(flow.groups.map((g) => g.id)).toEqual(['activated_subscriptions', 'deactivated_subscriptions'])
+    expect(flow.tooltip(5).map((r) => r.name)).toEqual(['Aktivləşən abunəliklər', 'Deaktiv olan abunəliklər'])
+    expect(flow.table.columns).toEqual(['Ay', 'Aktivləşən abunəliklər', 'Deaktiv olan abunəliklər'])
+    const june = (key) => ds.dailyMetrics.filter((m) => m.metricKey === key && m.date.startsWith('2026-06')).reduce((n, m) => n + m.value, 0)
+    expect(flow.series.map((s) => s.data[5])).toEqual([june('activated_subscriptions'), june('deactivated_subscriptions')])
+  })
+
   it('a snapshot column = the month\'s last day; the tooltip names the month, the last one is not over', () => {
     const premium = byId('premium').data
-    expect(premium.series.map((s) => s.name)).toEqual(['Aktiv abunəliklər', 'Deaktiv abunəliklər'])
+    expect(premium.series.map((s) => s.name)).toEqual(['Aktiv abunəliklər', 'Balans yoxdur', 'Deaktiv abunəliklər'])
     expect(premium.titles[5]).toBe('İyun 2026')
     const rows = premium.tooltip(5)
-    expect(rows.map((r) => r.name)).toEqual(['Ümumi abunəliklər', 'Aktiv abunəliklər', 'Deaktiv abunəliklər'])
+    expect(rows.map((r) => r.name)).toEqual(['Ümumi abunəliklər', 'Aktiv abunəliklər', 'Balans yoxdur', 'Deaktiv abunəliklər'])
     expect(rows[1].value).toBe(formatNumber(valueOf('premium_active', '2026-06-30')))
     expect(rows[0].value).toBe(formatNumber(valueOf('premium_total', '2026-06-30')))
     expect(premium.table.rows).toHaveLength(12)
-    expect(byId('premium').period).toBe('Hər ayın sonuna: aktiv və deaktiv abunəliklər · Yanvar 2026 – Dekabr 2026')
+    expect(byId('premium').period).toBe('Hər ayın sonuna: aktiv, balans yoxdur və deaktiv abunəliklər · Yanvar 2026 – Dekabr 2026')
     expect(byId('new_users').period).toMatch(/^Hər ay: yeni istifadəçilər · /)
   })
 
   it('Ümumi istifadəçilər: Aktiv / Deaktiv stacked, Ümumi = their sum each month-end', () => {
     const users = byId('users_total')
-    expect(users.data.series.map((s) => s.name)).toEqual(['Aktiv istifadəçilər', 'Deaktiv istifadəçilər'])
-    expect(users.period).toBe('Hər ayın sonuna: aktiv və deaktiv istifadəçilər · Yanvar 2026 – Dekabr 2026')
+    expect(users.data.series.map((s) => s.name)).toEqual(['Aktiv istifadəçilər', 'Silinmiş istifadəçilər'])
+    expect(users.period).toBe('Hər ayın sonuna: aktiv və silinmiş istifadəçilər · Yanvar 2026 – Dekabr 2026')
     const rows = users.data.tooltip(5)
-    expect(rows.map((r) => r.name)).toEqual(['Ümumi istifadəçilər', 'Aktiv istifadəçilər', 'Deaktiv istifadəçilər'])
+    expect(rows.map((r) => r.name)).toEqual(['Ümumi istifadəçilər', 'Aktiv istifadəçilər', 'Silinmiş istifadəçilər'])
     expect(rows[0].value).toBe(formatNumber(valueOf('users_total', '2026-06-30')))
     expect(rows[1].value).toBe(formatNumber(valueOf('users_active', '2026-06-30')))
     expect(rows[2].value).toBe(formatNumber(valueOf('users_inactive', '2026-06-30')))
@@ -117,5 +131,15 @@ describe('Ümumi panel chart colors', () => {
     expect(new Set(firsts).size).toBe(charts.length)
     const all = charts.flatMap((c) => c.data.series.map((s) => s.color))
     expect(new Set(all).size).toBe(all.length)
+  })
+})
+
+describe('the note above the charts (BUG-08, 17.12.2026)', () => {
+  it('says the charts ignore the start date, and names a month that is not whole', () => {
+    expect(cardChartsNote('2026-12-17', '2026-12-17')).toContain('Dekabr 2026: ay davam edir, sütun 17.12.2026 tarixinədəkdir.')
+    expect(cardChartsNote('2026-11-10', '2026-12-17')).toContain('Noyabr 2026: ay tam deyil')
+    const whole = cardChartsNote('2026-11-30', '2026-12-17')
+    expect(whole).toContain('tarix filtrinin başlanğıcından asılı deyil')
+    expect(whole).not.toMatch(/davam edir|tam deyil/)
   })
 })

@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { addMonths, monthGrid, parseDisplayDate, weekdayIndex } from '../../utils/calendar'
-import { DateInput } from './'
+import { DateInput, maskDateInput } from './'
 
 describe('DD.MM.YYYY parsing', () => {
   it.each([
@@ -15,6 +15,22 @@ describe('DD.MM.YYYY parsing', () => {
   it.each(['31.11.2026', '2026-11-24', '11/24/2026', '24.11.26', 'abc', ''])('rejects %s', (input) =>
     expect(parseDisplayDate(input)).toBeNull(),
   )
+})
+
+describe('typed digits get their dots (user, 12.12.2026)', () => {
+  it.each([
+    ['10122026', '10.12.2026'],
+    ['1012', '10.12'],
+    ['101', '10.1'],
+    ['10', '10'],
+    ['10.', '10.'],
+    ['10.12.', '10.12.'],
+    ['10.122026', '10.12.2026'],
+    ['101220261', '10.12.2026'],
+    ['1.2.2026', '1.2.2026'],
+    ['2026-12-10', '2026-12-10'],
+    ['', ''],
+  ])('%j → %j', (input, out) => expect(maskDateInput(input)).toBe(out))
 })
 
 describe('calendar helpers', () => {
@@ -65,6 +81,13 @@ describe('DateInput', () => {
     const input = screen.getByLabelText('Başlanğıc tarix')
     fireEvent.change(input, { target: { value: '31.11.2026' } })
     fireEvent.blur(input)
+    // the right shape, no such day: not a format error (user, 14.12.2026)
+    expect(screen.getByRole('alert')).toHaveTextContent('Belə tarix yoxdur')
+    fireEvent.change(input, { target: { value: '31.02.2026' } })
+    fireEvent.blur(input)
+    expect(screen.getByRole('alert')).toHaveTextContent('Belə tarix yoxdur')
+    fireEvent.change(input, { target: { value: '2026.11' } })
+    fireEvent.blur(input)
     expect(screen.getByRole('alert')).toHaveTextContent('GG.AA.İİİİ')
     expect(input).toHaveAttribute('aria-invalid', 'true')
     fireEvent.change(input, { target: { value: '01.12.2026' } })
@@ -96,5 +119,16 @@ describe('DateInput', () => {
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.getByRole('button', { name: 'Başlanğıc tarix — təqvimi aç' })).toHaveFocus()
+  })
+})
+
+describe('DateInput — the error never widens the field (BUG-04, 17.12.2026)', () => {
+  it('wraps to the width of the field and floats over nothing', () => {
+    render(<Harness onChange={() => {}} max="2026-12-17" />)
+    const input = screen.getByLabelText('Başlanğıc tarix')
+    fireEvent.change(input, { target: { value: '31.12.2026' } })
+    fireEvent.blur(input)
+    expect(screen.getByRole('alert').className).toMatch(/\bw-0\b.*\bmin-w-full\b/)
+    expect(screen.getByRole('alert').className).not.toMatch(/absolute|fixed/)
   })
 })

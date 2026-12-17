@@ -11,9 +11,9 @@ import {
   autoReportCategoryLabel,
 } from '../../registry/autoReportMetrics'
 import { AUTO_REPORT_PACKAGE_LABELS, AUTO_REPORT_STATUS_LABELS } from '../../registry/labels'
-import { formatDisplayDate, formatDisplayDateTime } from '../../utils/dates'
+import { asOfExportText, formatDisplayDate, formatDisplayDateTime } from '../../utils/dates'
 import { formatNumber } from '../../utils/format'
-import { formatInstant, LIFECYCLE_AS_OF_MAX, LIFECYCLE_AS_OF_MIN, monthLabel, monthlyChart } from './model'
+import { LIFECYCLE_AS_OF_MAX, LIFECYCLE_AS_OF_MIN, monthLabel, monthlyChart } from './model'
 
 /**
  * Pure helpers of the Avto hesabat tab (chart data, drill titles, export). A report is a one-time
@@ -42,7 +42,7 @@ export function autoReportChartData(kind, periods) {
   const groups = AUTO_REPORT_GROUPS.map((g) => {
     const cats = categoriesOf(g)
     const colors = ordinalColors(cats.length, GROUP_RAMP[g])
-    return { id: g, label: AUTO_REPORT_GROUP_LABELS[g], series: cats.map((c, n) => ({ id: c.id, name: c.label, color: colors[n], data: periods.map((p) => p.counts[c.id] ?? 0) })) }
+    return { id: g, label: AUTO_REPORT_GROUP_LABELS[g], series: cats.map((c, n) => ({ id: c.id, name: `${AUTO_REPORT_GROUP_LABELS[g]} ${c.label}`, color: colors[n], data: periods.map((p) => p.counts[c.id] ?? 0) })) }
   })
   const totals = periods.map((p) => sumOf(p.counts, AUTO_REPORT_CATEGORIES.map((c) => c.id)))
   const daily = kind === 'daily'
@@ -79,6 +79,7 @@ export function autoReportDrillTitle(drill) {
   if (drill.cardId) {
     const card = autoReportCardById(drill.cardId)
     if (!card) return drill.cardId
+    if (card.group) return `${card.group} — ${card.label}`
     return card.id === 'successAzn3' || card.id === 'successAzn6' ? `Uğurlu — ${card.label}` : card.label
   }
   return `${AUTO_REPORT_CHARTS[drill.chartId]?.title ?? drill.chartId} — ${autoReportCategoryLabel(drill.categoryId)}`
@@ -92,9 +93,9 @@ export const autoReportDrillKind = (drill) => (drill.cardId ? (autoReportCardByI
 
 /** Excel columns: payment attempts (full phone — product decision 04.12.2026). */
 export const AUTO_REPORT_ATTEMPT_EXPORT_COLUMNS = [
-  { header: 'Tranzaksiya ID', width: 22, value: (r) => r.transactionId },
-  { header: 'Tarix', width: 20, value: (r) => formatInstant(r.attemptedAt) },
-  { header: 'User ID', width: 12, value: (r) => r.userId },
+  { header: 'Tranzaksiya ID', width: 22, type: 'id', value: (r) => r.transactionId },
+  { header: 'Tarix', width: 20, type: 'datetime', value: (r) => r.attemptedAt },
+  { header: 'User ID', width: 12, type: 'id', value: (r) => r.userId },
   { header: 'Mobil', width: 16, value: (r) => r.phone },
   { header: 'Paket', width: 10, value: (r) => AUTO_REPORT_PACKAGE_LABELS[r.package] ?? r.package },
   { header: 'Avtomobil', width: 14, value: (r) => r.plate },
@@ -104,16 +105,16 @@ export const AUTO_REPORT_ATTEMPT_EXPORT_COLUMNS = [
 
 /** Excel columns: users (user cards). */
 export const AUTO_REPORT_USER_EXPORT_COLUMNS = [
-  { header: 'User ID', width: 12, value: (r) => r.userId },
+  { header: 'User ID', width: 12, type: 'id', value: (r) => r.userId },
   { header: 'Mobil', width: 16, value: (r) => r.phone },
-  { header: 'Qeydiyyat', width: 20, value: (r) => formatInstant(r.registeredAt) },
+  { header: 'Qeydiyyat', width: 20, type: 'datetime', value: (r) => r.registeredAt },
   { header: 'Alınan hesabat', width: 12, value: (r) => r.sold },
   { header: '3 AZN', width: 8, value: (r) => r.soldAzn3 },
   { header: '6 AZN', width: 8, value: (r) => r.soldAzn6 },
   { header: 'Uğursuz cəhd', width: 12, value: (r) => r.failed },
-  { header: 'İlk alış', width: 20, value: (r) => formatInstant(r.firstSoldAt) },
-  { header: 'Son alış', width: 20, value: (r) => formatInstant(r.lastSoldAt) },
-  { header: 'Son cəhd', width: 20, value: (r) => formatInstant(r.lastAttemptAt) },
+  { header: 'İlk alış', width: 20, type: 'datetime', value: (r) => r.firstSoldAt },
+  { header: 'Son alış', width: 20, type: 'datetime', value: (r) => r.lastSoldAt },
+  { header: 'Son cəhd', width: 20, type: 'datetime', value: (r) => r.lastAttemptAt },
 ]
 
 /** Info sheet of the drill-down export. */
@@ -122,7 +123,7 @@ export function autoReportExportInfo({ query, drill, search, rowCount, exportedA
   return [
     ['Hesabat', `Abunəlik analitikası — ${AUTO_REPORT_TITLE} — ${autoReportDrillTitle(drill)}`],
     ['Mənbə', `SMSRadar istifadəçi bazası (bütün panellərlə eyni; tarixçə ${formatDisplayDate(LIFECYCLE_AS_OF_MIN)} – ${formatDisplayDate(LIFECYCLE_AS_OF_MAX)})`],
-    ['Vəziyyət tarixi', `${formatDisplayDate(query.asOf)} (günün sonu, Bakı vaxtı)`],
+    ['Vəziyyət tarixi', asOfExportText(query.asOf, exportedAt)],
     ...(period ? [['Dövr', period]] : []),
     ['Axtarış', search ? 'Tətbiq edilib' : 'Yoxdur'],
     ['Sətir sayı', String(rowCount)],

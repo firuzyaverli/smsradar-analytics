@@ -3,7 +3,7 @@ import { METRICS } from '../registry/metrics'
 import { aggregateUniqueFromIds } from '../utils/aggregation'
 import { calendarDateOf, eachDay, isWithin } from '../utils/dates'
 import { DEMO_CONFIG } from './config'
-import { billingDayIn, dedupeCharges, generateDemoDataset, getDemoDataset, isActivation, isDeactivation } from './generator'
+import { CHARGE_AMOUNTS, dedupeCharges, PERIOD_DAYS, generateDemoDataset, getDemoDataset, isActivation, isDeactivation } from './generator'
 
 // Generator properties are checked on one month; the full DEMO interval (01.06–03.12) is generated once below.
 const SMALL = { ...DEMO_CONFIG, from: '2026-11-01', to: '2026-11-30', referenceDate: '2026-11-30', baseUsers: 600 }
@@ -205,15 +205,42 @@ describe('aggregates reconcile with detail rows', () => {
     }
   })
 
-  it('snapshots equal status snapshot rows; Deaktiv counts INACTIVE + CANCELLED (deleted)', () => {
+  it('snapshots equal status snapshot rows; Premium / İmtahan count users by their last status, Vəsiqələr subscriptions', () => {
     const day = '2026-11-20'
-    const snaps = ds.snapshotsOn(day).filter((s) => s.service === 'PREMIUM')
-    expect(metric('premium_total', day)).toBe(snaps.length)
-    expect(metric('premium_active', day)).toBe(snaps.filter((s) => s.status === 'ACTIVE').length)
-    expect(metric('premium_inactive', day)).toBe(snaps.filter((s) => s.status === 'INACTIVE' || s.status === 'CANCELLED').length)
-    expect(snaps.some((s) => s.status === 'CANCELLED')).toBe(true)
-    // Other statuses exist, so total − active ≠ inactive.
-    expect((metric('premium_total', day) ?? 0) - (metric('premium_active', day) ?? 0)).toBeGreaterThan(metric('premium_inactive', day) ?? 0)
+    const isDeleted = (x) => x.status === 'INACTIVE' || x.status === 'CANCELLED'
+    const isNoBalance = (x) => x.status === 'NO_BALANCE' || x.status === 'PENDING' // Gözləmədə = Balans yoxdur
+    for (const p of ['premium', 'exam', 'licenses']) {
+      const snaps = ds.snapshotsOn(day).filter((x) => x.service === p.toUpperCase())
+      expect(snaps.some((x) => x.status === 'CANCELLED'), p).toBe(true)
+      expect(metric(`${p}_active`, day), p).toBe(snaps.filter((x) => x.status === 'ACTIVE').length)
+      expect(metric(`${p}_no_balance`, day), p).toBe(snaps.filter(isNoBalance).length)
+      if (p === 'licenses') {
+        // Vəsiqələr: one row per subscription; Deaktiv = Deaktiv + Ləğv edilib.
+        expect(metric(`${p}_total`, day), p).toBe(snaps.length)
+        expect(metric(`${p}_inactive`, day), p).toBe(snaps.filter(isDeleted).length)
+      } else {
+        // Premium / İmtahan: one row per user; Deaktiv = no open subscription left.
+        const byUser = new Map()
+        for (const x of snaps) byUser.set(x.userId, (byUser.get(x.userId) ?? false) || !isDeleted(x))
+        expect(metric(`${p}_total`, day), p).toBe(byUser.size)
+        expect(metric(`${p}_inactive`, day), p).toBe([...byUser.values()].filter((open) => !open).length)
+        expect(byUser.size, p).toBeLessThan(snaps.length) // several subscriptions of one user = one user
+      }
+      expect((metric(`${p}_active`, day) ?? 0) + (metric(`${p}_no_balance`, day) ?? 0) + (metric(`${p}_inactive`, day) ?? 0), p).toBe(metric(`${p}_total`, day))
+    }
+  })
+
+  it('Avtomobillər: a deactivated vehicle is deleted → Ümumi = Aktiv + Balans yoxdur; Silinən (vehicles_inactive) = every deleted one, outside Ümumi', () => {
+    for (const day of ['2026-11-01', '2026-11-20', '2026-11-30']) {
+      const snaps = ds.snapshotsOn(day).filter((s) => s.service === 'VEHICLES')
+      const deleted = snaps.filter((s) => s.status === 'INACTIVE' || s.status === 'CANCELLED').length
+      expect(deleted, day).toBeGreaterThan(0)
+      expect(metric('vehicles_inactive', day), day).toBe(deleted)
+      expect(metric('vehicles_total', day), day).toBe(snaps.length - deleted)
+      expect(metric('vehicles_active', day), day).toBe(snaps.filter((s) => s.status === 'ACTIVE').length)
+      expect(metric('vehicles_no_balance', day), day).toBe(snaps.filter((s) => s.status === 'NO_BALANCE' || s.status === 'PENDING').length)
+      expect((metric('vehicles_active', day) ?? 0) + (metric('vehicles_no_balance', day) ?? 0), day).toBe(metric('vehicles_total', day))
+    }
   })
 
   it('users: Aktiv + Deaktiv = Ümumi; Deaktiv = accounts deleted (Silinib) by the day, the last day = the Silinib users', () => {
@@ -229,6 +256,18 @@ describe('aggregates reconcile with detail rows', () => {
     for (const u of ds.users) {
       if (u.deletedOn) expect(u.deletedOn >= calendarDateOf(u.registeredAt) && u.deletedOn <= SMALL.to).toBe(true)
     }
+  })
+
+  it('Kart müştəriləri: Aktiv kart + Kartı silinmiş = Ümumi (ever added); Aktiv = a card on at the day end', () => {
+    const cardOn = (u, day) => u.cardPeriods.some((p) => p.from <= day && (!p.until || p.until > day))
+    for (const day of ['2026-11-01', '2026-11-15', '2026-11-30']) {
+      const added = ds.users.filter((u) => u.cardFirstAt && u.cardFirstAt <= day)
+      const on = added.filter((u) => cardOn(u, day)).length
+      expect(metric('card_customers_total', day), day).toBe(added.length)
+      expect(metric('card_customers_active', day), day).toBe(on)
+      expect(metric('card_customers_deleted', day), day).toBe(added.length - on)
+    }
+    expect(metric('card_customers_deleted', SMALL.to)).toBeGreaterThan(0)
   })
 
   it('interval unique vehicles ≤ sum of daily unique values (daily uniques are never summed)', () => {
@@ -251,12 +290,45 @@ describe('aggregates reconcile with detail rows', () => {
   })
 })
 
-describe('billing calendar', () => {
-  it('billing day 29–31 falls on the last day of shorter months', () => {
-    expect(billingDayIn('2026-11-30', 31)).toBe(30)
-    expect(billingDayIn('2027-02-28', 30)).toBe(28)
-    expect(billingDayIn('2026-12-31', 31)).toBe(31)
-    expect(billingDayIn('2026-11-15', 15)).toBe(15)
+describe('billing calendar (real system: charged every 30 days, the status follows the charge)', () => {
+  const DAY = 86_400_000
+  it('1 AZN per period (Premium / İmtahan / each vehicle 30 days, each license 90); Aktiv only after a successful charge; a failed period charge → Balans yoxdur', () => {
+    const full = getDemoDataset(DEMO_CONFIG)
+    expect(PERIOD_DAYS).toEqual({ PREMIUM: 30, EXAM: 30, VEHICLES: 30, LICENSES: 90 })
+    expect(CHARGE_AMOUNTS).toEqual({ PREMIUM: 1, EXAM: 1, VEHICLES: 1, LICENSES: 1 })
+    expect(full.charges.every((c) => c.amount === 1)).toBe(true)
+    // money comes from the SMSRadar virtual balance, the operator balance or the card account
+    expect(new Set(full.charges.map((c) => c.method))).toEqual(new Set(['VIRTUAL_BALANCE', 'MOBILE_BALANCE', 'BANK_CARD']))
+    const chargesOf = new Map()
+    for (const c of full.charges) {
+      const list = chargesOf.get(c.subscriptionId)
+      if (list) list.push(c)
+      else chargesOf.set(c.subscriptionId, [c])
+    }
+    const day = (iso) => calendarDateOf(new Date(iso))
+    let checkedStops = 0
+    for (const e of full.subscriptionEvents) {
+      const list = chargesOf.get(e.subscriptionId) ?? []
+      // made Aktiv → a successful charge at that moment
+      if (e.status === 'ACTIVE') expect(list.some((c) => c.status === 'SUCCESS' && c.chargedAt === e.occurredAt), e.subscriptionId).toBe(true)
+      // Aktiv → Balans yoxdur → a failed charge that day
+      if (e.previousStatus === 'ACTIVE' && e.status === 'NO_BALANCE') {
+        expect(list.some((c) => c.status === 'FAILED' && day(c.chargedAt) === day(e.occurredAt) && c.chargedAt <= e.occurredAt), e.subscriptionId).toBe(true)
+        checkedStops++
+      }
+    }
+    expect(checkedStops).toBeGreaterThan(0)
+    // within one Aktiv stretch a subscription is charged exactly once per period (30 / 90 days)
+    const activations = new Set(full.subscriptionEvents.filter((e) => e.status === 'ACTIVE').map((e) => `${e.subscriptionId}|${e.occurredAt}`))
+    const checkedGaps = { PREMIUM: 0, EXAM: 0, VEHICLES: 0, LICENSES: 0 }
+    for (const [id, list] of chargesOf) {
+      for (let i = 1; i < list.length; i++) {
+        if (list[i - 1].status !== 'SUCCESS' || activations.has(`${id}|${list[i].chargedAt}`)) continue // a new period starts with its own charge
+        expect(Math.round((Date.parse(day(list[i].chargedAt)) - Date.parse(day(list[i - 1].chargedAt))) / DAY), id).toBe(PERIOD_DAYS[list[i].service])
+        checkedGaps[list[i].service]++
+      }
+    }
+    for (const [service, n] of Object.entries(checkedGaps)) expect(n, service).toBeGreaterThan(0)
   })
 
   it('every DEMO day has charge attempts (no empty month-end days)', () => {
@@ -274,5 +346,71 @@ describe('real SMSRadar statuses only — no "Naməlum", no pending charge (user
     expect(d.charges.some((c) => c.method === 'UNKNOWN' || c.errorCode === 'UNKNOWN_ERROR')).toBe(false)
     expect(d.vehicleAdditions.some((v) => v.additionType === 'UNKNOWN')).toBe(false)
     expect(d.subscriptionEvents.some((e) => e.status === 'UNKNOWN')).toBe(false)
+  })
+})
+
+describe('a deleted account takes its subscriptions with it (user, 10.12.2026)', () => {
+  it('at the deletion moment every subscription of the user is Ləğv edilib; afterwards no subscription, charge, vehicle or Avto hesabat', async () => {
+    const { generateSubscriptionHistory } = await import('./history')
+    const history = generateSubscriptionHistory(ds, SMALL)
+    const deletedAt = new Map(ds.users.filter((u) => u.deletedAt).map((u) => [u.userId, u.deletedAt]))
+    expect(deletedAt.size).toBeGreaterThan(20)
+    // every user's account is deleted no earlier than it was registered
+    for (const u of ds.users) if (u.deletedAt) expect(u.deletedAt > u.registeredAt, u.userId).toBe(true)
+    const after = (userId, iso) => deletedAt.has(userId) && iso > deletedAt.get(userId)
+    for (const s of ds.subscriptions) expect(after(s.userId, s.createdAt), s.subscriptionId).toBe(false)
+    for (const e of [...ds.subscriptionEvents, ...history.events]) expect(after(e.userId, e.occurredAt), `${e.subscriptionId} ${e.eventType}`).toBe(false)
+    for (const c of [...ds.chargeLog, ...history.charges]) expect(after(c.userId, c.chargedAt), c.subscriptionId).toBe(false)
+    for (const v of ds.vehicleAdditions) expect(after(v.userId, v.addedAt), v.vehicleId).toBe(false)
+    for (const r of ds.autoReports) expect(after(r.userId, r.attemptedAt), r.userId).toBe(false)
+    // from the deletion day on, no subscription of a deleted user is open (all Deaktiv / Ləğv edilib)
+    const days = eachDay(SMALL.from, SMALL.to)
+    const userOf = new Map(ds.users.map((u) => [u.userId, u]))
+    let checked = 0
+    for (const day of [days[0], days[10], days.at(-1)]) {
+      for (const s of ds.snapshotsOn(day)) {
+        const u = userOf.get(s.userId)
+        if (u.deletedOn && u.deletedOn <= day) {
+          expect(['INACTIVE', 'CANCELLED'], `${s.subscriptionId} ${day}`).toContain(s.status)
+          checked++
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(20)
+    // the deletion in the interval: an open subscription is cancelled exactly at the deletion moment
+    const cancels = ds.subscriptionEvents.filter((e) => e.eventType === 'SUBSCRIPTION_CANCELLED' && deletedAt.get(e.userId) === e.occurredAt)
+    expect(cancels.length).toBeGreaterThan(0)
+  })
+
+  it('live: an account deleted later today is not deleted yet', () => {
+    // "today" = the last day of the interval on which an account is deleted
+    const u = getDemoDataset(SMALL).users.filter((x) => x.deletedOn > SMALL.from).sort((a, b) => (a.deletedOn < b.deletedOn ? 1 : -1))[0]
+    expect(u).toBeTruthy()
+    const today = { ...SMALL, to: u.deletedOn, referenceDate: u.deletedOn }
+    expect(getDemoDataset(today).users.find((x) => x.userId === u.userId).deletedAt).toBe(u.deletedAt)
+    const cut = getDemoDataset({ ...today, cutoffAt: u.deletedAt })
+    expect(cut.users.find((x) => x.userId === u.userId).deletedOn).toBeNull()
+    expect(cut.subscriptionEvents.some((e) => e.userId === u.userId && e.occurredAt >= u.deletedAt)).toBe(false)
+  })
+})
+
+describe('Avtomobillər: a deleted vehicle never comes back (user, 10.12.2026)', () => {
+  it('the total changes by exactly Yeni abunə − Silinən over any interval; nothing happens to a deleted vehicle', () => {
+    const del = (s) => s === 'INACTIVE' || s === 'CANCELLED'
+    const vehicleEvents = ds.subscriptionEvents.filter((e) => e.service === 'VEHICLES')
+    const deletedAt = new Map()
+    for (const e of vehicleEvents) {
+      expect(deletedAt.has(e.subscriptionId), `${e.subscriptionId} ${e.eventType} after deletion`).toBe(false)
+      if (del(e.status)) deletedAt.set(e.subscriptionId, e.occurredAt)
+    }
+    const total = (day) => ds.dailyMetrics.find((m) => m.date === day && m.metricKey === 'vehicles_total').value
+    const days = eachDay(SMALL.from, SMALL.to)
+    for (const [from, to] of [[days[1], days.at(-1)], [days[5], days[12]], [days[20], days[20]]]) {
+      const inRange = vehicleEvents.filter((e) => calendarDateOf(e.occurredAt) >= from && calendarDateOf(e.occurredAt) <= to)
+      const created = inRange.filter((e) => e.eventType === 'SUBSCRIPTION_CREATED').length
+      const deletions = inRange.filter((e) => del(e.status) && !del(e.previousStatus)).length
+      const before = eachDay(SMALL.from, from).at(-2)
+      expect(total(to) - total(before), `${from} – ${to}`).toBe(created - deletions)
+    }
   })
 })

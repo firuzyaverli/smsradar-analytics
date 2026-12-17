@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { PendingQueriesContext, PendingQueriesProvider, usePendingLoad } from '../../hooks/pendingQueries'
 import { PageLoader } from '../StateViews'
 
@@ -14,7 +14,7 @@ const MAX_LOADING_MS = 15_000
  * with the new data instead of showing loaders (or the previous data) of their own.
  * Gates nest: an inner gate's loads and its own loader also keep the outer gate up.
  */
-export function LoadingGate({ gateKey, busy = false, className, children }) {
+export function LoadingGate({ gateKey, busy = false, className, onReady, children }) {
   const parentTrack = useContext(PendingQueriesContext)
   const [pending, setPending] = useState(0)
   const trackLoad = useCallback(() => {
@@ -45,6 +45,14 @@ export function LoadingGate({ gateKey, busy = false, className, children }) {
   if (gate.key === gateKey && gate.minPassed && !gate.revealed && pending === 0 && !busy) setGate({ ...gate, revealed: true })
   const loading = gate.key !== gateKey || !gate.revealed
   usePendingLoad(loading) // keeps an outer gate up while this one is
+  // `onReady`: called once the content is shown (e.g. start background preloads only then)
+  const readyRef = useRef(onReady)
+  useEffect(() => {
+    readyRef.current = onReady
+  })
+  useEffect(() => {
+    if (!loading) readyRef.current?.()
+  }, [loading])
 
   return (
     <>

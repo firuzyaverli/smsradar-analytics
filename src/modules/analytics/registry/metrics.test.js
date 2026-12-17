@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { findMetricByExcelLabel, getMetric, isMetricAvailable, METRICS, normalizeMetricLabel } from './metrics'
 
 describe('metric registry', () => {
-  it('has the 40 approved metrics with unique keys and complete definitions', () => {
-    expect(METRICS).toHaveLength(40)
-    expect(new Set(METRICS.map((m) => m.key)).size).toBe(40)
+  it('has the 47 approved metrics with unique keys and complete definitions', () => {
+    expect(METRICS).toHaveLength(47) // + lottery_users_total (14.12.2026)
+    expect(new Set(METRICS.map((m) => m.key)).size).toBe(47)
     for (const m of METRICS) {
       expect(m.label).not.toBe('')
       expect(['SNAPSHOT', 'FLOW', 'UNIQUE_FLOW']).toContain(m.type)
@@ -24,7 +24,7 @@ describe('metric registry', () => {
   })
 
   it('IMPORTED: inactive snapshots and flows are unavailable (never derived from total − active)', () => {
-    for (const key of ['vehicles_inactive', 'premium_inactive', 'exam_inactive', 'licenses_inactive', 'new_users', 'charge_attempts']) {
+    for (const key of ['vehicles_inactive', 'premium_inactive', 'exam_inactive', 'licenses_inactive', 'vehicles_no_balance', 'premium_no_balance', 'exam_no_balance', 'licenses_no_balance', 'new_users', 'charge_attempts']) {
       expect(isMetricAvailable(key, 'imported')).toBe(false)
     }
     expect(METRICS.filter((m) => m.availableIn.includes('imported')).map((m) => m.key)).toEqual([

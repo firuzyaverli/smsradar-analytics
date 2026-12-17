@@ -16,8 +16,9 @@ import {
   Users,
 } from 'lucide-react'
 import { Link } from 'react-router'
+import { STATUS_COLORS } from '../../charts/palette'
 import { formatNumber } from '../../utils/format'
-import { KPI_CARD_CLASS, KpiHead, KpiWatermark, TONE_DOT } from '../KpiCard'
+import { KPI_CARD_CLASS, KpiHead, KpiWatermark } from '../KpiCard'
 
 /** Icon and colour of each Ümumi panel card. */
 const CARD_LOOK = {
@@ -35,8 +36,12 @@ const CARD_LOOK = {
   activated: { icon: TrendingUp, tone: 'teal' },
   deactivated: { icon: TrendingDown, tone: 'red' },
 }
-/** Breakdown dots: Aktiv / Uğurlu = teal, Deaktiv / Uğursuz = orange. */
-const BREAKDOWN_TONES = ['teal', 'orange']
+/** Breakdown dot from the one status palette, by the part's meaning: Balans yoxdur orange; Deaktiv / Silinən / Uğursuz red; Aktiv / Uğurlu green. */
+export function breakdownColorOf(label) {
+  if (/Balans yoxdur/i.test(label)) return STATUS_COLORS.NO_BALANCE
+  if (/deaktiv|silin|uğursuz/i.test(label)) return STATUS_COLORS.DEACTIVATED
+  return STATUS_COLORS.ACTIVE
+}
 
 /**
  * Ümumi panel card (spec §10). The big number is the card's total (the last value: Ümumi / Cəmi);
@@ -61,17 +66,18 @@ export function StatCard({ card, detailsAllowed }) {
       {main?.note && <p className="mt-2 text-caption text-text-secondary">{main.note}</p>}
       {parts.length > 0 && (
         <dl className="mt-4 flex flex-col gap-1.5 border-t border-border pt-3">
-          {parts.map((v, i) => (
+          {parts.map((v) => (
             <div key={v.label} className="flex items-baseline justify-between gap-3">
               <dt className="inline-flex items-center gap-2 text-caption text-text-secondary">
-                <span className={`size-2 rounded-full ${TONE_DOT[BREAKDOWN_TONES[i] ?? 'blue']}`} aria-hidden="true" />
+                <span className="size-2 shrink-0 rounded-full" style={{ background: breakdownColorOf(v.label) }} data-dot={v.label} aria-hidden="true" />
                 {v.label}
               </dt>
               <dd className="text-right">
                 <span className="text-body font-semibold text-text-primary tabular-nums" data-value={v.label}>
                   {formatNumber(v.value)}
                 </span>
-                {v.note && <span className="block text-caption text-text-secondary">{v.note}</span>}
+                {/* a reason already given for the whole card is not repeated on each part */}
+                {v.note && v.note !== main?.note && <span className="block text-caption text-text-secondary">{v.note}</span>}
               </dd>
             </div>
           ))}

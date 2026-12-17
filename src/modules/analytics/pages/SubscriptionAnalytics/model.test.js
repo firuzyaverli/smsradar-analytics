@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseFilters, serializeFilters } from '../../utils/urlFilters'
 import {
-  cardRelationOf,
   chartTrendData,
   drillParams,
   drillTitleOf,
@@ -115,19 +114,6 @@ describe('lifecycle page model', () => {
     expect(info).not.toHaveProperty('Populyasiya') // the page has no population filter
     expect(info['Mənbə']).toBe('SMSRadar istifadəçi bazası (bütün panellərlə eyni; tarixçə 31.01.2024 – 03.12.2026)')
     expect(lifecycleExportFileName(query, drill)).toBe('smsradar-abunelik-analitikasi_EXAM_2025-01-15_completedDuration-UNKNOWN-firstPeriod.xlsx')
-  })
-})
-
-describe('card relations', () => {
-  const cards = Object.fromEntries(
-    Object.entries({ active: 1531, everUsed: 4269, former: 2738, neverSubscribed: 5731, singlePeriodInactive: 2046, returningActive: 394 }).map(([k, value]) => [k, { value }]),
-  )
-  it('explains why the six cards do not add up to the total', () => {
-    expect(cardRelationOf('active', cards, 10000)).toBe('Ümumi istifadəçilərin 15,3%-i')
-    expect(cardRelationOf('everUsed', cards, 10000)).toBe('= 1 531 hazırda aktiv + 2 738 əvvəllər istifadə edib')
-    expect(cardRelationOf('singlePeriodInactive', cards, 10000)).toBe('2 738 "əvvəllər istifadə edib" içindən · 74,7%')
-    expect(cardRelationOf('returningActive', cards, 10000)).toBe('1 531 "hazırda aktiv" içindən · 25,7%')
-    expect(cardRelationOf('neverSubscribed', { neverSubscribed: { value: null } }, 10)).toBeNull()
   })
 })
 

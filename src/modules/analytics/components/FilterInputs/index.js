@@ -67,12 +67,14 @@ const ID_RE = /^[A-Za-z0-9-]{1,40}$/
 /**
  * Exact-ID filter backed by the URL. Typing edits a local draft; a valid draft is committed
  * after a short pause (or Enter). External URL changes (back/forward, reset) replace the draft.
+ * `numeric`: digits only (NV ID, User ID, Subscription ID — user, 12.12.2026); other characters are not typed in.
  */
 export function IdFilter({
   label,
   value,
   placeholder,
   onCommit,
+  numeric = false,
 }
 
 ) {
@@ -105,14 +107,14 @@ export function IdFilter({
       <input
         id={id}
         type="text"
-        inputMode="text"
+        inputMode={numeric ? 'numeric' : 'text'}
         autoComplete="off"
         spellCheck={false}
         value={draft}
         placeholder={placeholder}
         aria-invalid={invalid || undefined}
         aria-describedby={invalid ? errorId : undefined}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => setDraft(numeric ? e.target.value.replace(/\D/g, '') : e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !invalid) onCommit(trimmed || undefined)
         }}

@@ -19,3 +19,32 @@ export function formatNumber(value) {
 export function formatSigned(value) {
   return value > 0 ? `+${formatNumber(value)}` : formatNumber(value)
 }
+
+/**
+ * "12,3%" — one decimal, az-AZ comma; "—" when the base is 0. Manual like formatNumber: Chrome has
+ * no `az` ICU numbers, so toLocaleString('az-AZ') would print "12.3%".
+ */
+export function formatShare(count, total) {
+  if (!total) return MESSAGES.noValue
+  return `${((count / total) * 100).toFixed(1).replace('.', ',')}%`
+}
+
+/**
+ * Shares of parts that make up a whole, each "12,3%", summing to exactly 100,0% (largest remainder:
+ * tenths of a percent are rounded down, the lost tenths go to the parts with the largest remainders).
+ * All parts 0 → every share "—".
+ */
+export function formatSharesOfWhole(counts) {
+  const total = counts.reduce((a, b) => a + b, 0)
+  if (!total) return counts.map(() => MESSAGES.noValue)
+  const exact = counts.map((n) => (n / total) * 1000)
+  const tenths = exact.map(Math.floor)
+  let left = 1000 - tenths.reduce((a, b) => a + b, 0)
+  const order = exact.map((x, i) => [x - tenths[i], i]).sort((a, b) => b[0] - a[0] || a[1] - b[1])
+  for (const [, i] of order) {
+    if (left <= 0) break
+    tenths[i] += 1
+    left -= 1
+  }
+  return tenths.map((t) => `${Math.floor(t / 10)},${t % 10}%`)
+}

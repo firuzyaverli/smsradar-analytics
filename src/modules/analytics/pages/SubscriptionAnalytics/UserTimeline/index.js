@@ -3,9 +3,8 @@ import { EmptyState, ErrorState, LoadingSkeleton, UnavailableState } from '../..
 import { useServiceQuery } from '../../../hooks/useServiceQuery'
 import { ACCESS_STATUS_LABELS, BILLING_STATUS_LABELS, lifecycleTextsOf } from '../../../registry/lifecycleMetrics'
 import { CHARGE_STATUS_LABELS, ERROR_CODE_LABELS, SERVICE_LABELS } from '../../../registry/labels'
-import { asOfCutoffMs } from '../../../services/lifecycle/periods'
 import { useAnalyticsService } from '../../../services/ServiceContext'
-import { formatDisplayDate } from '../../../utils/dates'
+import { formatDisplayDate, liveMomentLabel } from '../../../utils/dates'
 import { countOrDash, endReasonText, formatDuration, formatInstant } from '../model'
 
 const msBetween = (a, b) => (a && b ? new Date(b).getTime() - new Date(a).getTime() : null)
@@ -13,7 +12,8 @@ const msBetween = (a, b) => (a && b ? new Date(b).getTime() - new Date(a).getTim
 /**
  * Info view of one row (Phase D) — a user (Premium / İmtahan) or a car / license subscription:
  * lifecycle summary, activity periods with the pauses between them and charge attempts — all up
- * to the as-of cutoff (later events excluded).
+ * to the as-of cutoff (later events excluded). The open period's length is "Cari fasiləsiz dövr"
+ * itself — one number, one rounding (bug 7).
  */
 export function UserTimeline({ query, rowId }) {
   const service = useAnalyticsService()
@@ -32,7 +32,7 @@ export function UserTimeline({ query, rowId }) {
     ...(texts.unit === 'SUBSCRIPTION' ? [['Abunəlik', l.subscriptionDisplay], ['Abunəlik ID', l.subscriptionId], ['User ID', l.userId]] : []),
     ['Mobil', l.phone],
     ['Xidmət', SERVICE_LABELS[l.service]],
-    ['Vəziyyət tarixi', `${formatDisplayDate(query.asOf)} günün sonu`],
+    ['Vəziyyət tarixi', liveMomentLabel(query.asOf, res.generatedAt, service.isLive) ?? `${formatDisplayDate(query.asOf)} günün sonu`],
     ['Seqment', texts.segments[l.lifecycleSegment]],
     ['Çıxış statusu', ACCESS_STATUS_LABELS[l.accessStatus]],
     ['Ödəniş statusu', BILLING_STATUS_LABELS[l.billingStatus] ?? l.billingStatus],
@@ -76,7 +76,7 @@ export function UserTimeline({ query, rowId }) {
                       {i + 1}. {formatInstant(p.startedAt)} — {p.endedAt ? formatInstant(p.endedAt) : 'davam edir'}
                     </span>
                     <span className="text-caption text-text-secondary">
-                      {p.endedAt ? formatDuration(msBetween(p.startedAt, p.endedAt)) : `${formatDuration(msBetween(p.startedAt, new Date(asOfCutoffMs(query.asOf)).toISOString()))} (indiyədək)`}
+                      {p.endedAt ? formatDuration(msBetween(p.startedAt, p.endedAt)) : `${formatDuration(l.currentActiveDurationMs)} (indiyədək)`}
                     </span>
                   </div>
                   {(p.endedAt || p.intervals.some((x) => x.grace)) && (
