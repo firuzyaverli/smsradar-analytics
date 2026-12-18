@@ -126,7 +126,7 @@ export function LifecycleDrawer({ drill, onClose }) {
     { key: 'first', header: 'İlk aktivləşmə', sortKey: 'firstActivatedAt', nowrap: true, render: (r) => formatInstant(r.firstActivatedAt) },
     { key: 'last', header: 'Son aktivləşmə', sortKey: 'lastActivatedAt', nowrap: true, render: (r) => formatInstant(r.lastActivatedAt) },
     { key: 'stop', header: 'Son dayanma', sortKey: 'lastDeactivatedAt', nowrap: true, render: (r) => formatInstant(r.lastDeactivatedAt) },
-    { key: 'reason', header: 'Səbəb', nowrap: true, render: (r) => endReasonText(r.lastDeactivationReason) },
+    { key: 'reason', header: 'Səbəb', nowrap: true, render: (r) => endReasonText(r.lastDeactivationReason, r.service) },
     {
       key: 'info',
       header: 'Info',

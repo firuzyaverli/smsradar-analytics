@@ -59,11 +59,11 @@ const COLUMNS = [
   { key: 'registeredAt', header: 'Qeydiyyat tarixi', sortKey: 'registeredAt', nowrap: true, render: (u) => <DateTime iso={u.registeredAt} /> },
   { key: 'phone', header: 'Nömrə', nowrap: true, render: (u) => phoneDigits(u.phone) },
   ...(['VEHICLES', 'LICENSES', 'EXAM', 'PREMIUM']).map((s) => ({ key: s, header: SERVICE_HEADERS[s], nowrap: true, render: (u) => <ServiceCell list={u.services[s]} service={s} /> })),
-  { key: 'card', header: 'Kart', nowrap: true, render: (u) => (u.hasCard ? 'Əlavə edilib' : '—') },
+  { key: 'card', header: 'Kart', nowrap: true, render: (u) => cardText(u) },
   // Reports bought up to the list's last day, per package.
   { key: 'report', header: 'Avto hesabat', nowrap: true, render: (u) => reportText(u) },
   // One chance per successful Premium payment, up to the list's last day.
-  { key: 'lottery', header: 'Loto şansları', sortKey: 'lotteryChances', align: 'right', nowrap: true, render: (u) => formatNumber(u.lotteryChances) },
+  { key: 'lottery', header: 'Loto şansları', sortKey: 'lotteryChances', align: 'right', nowrap: true, render: (u) => (u.lotteryChances > 0 ? formatNumber(u.lotteryChances) : '—') },
   { key: 'operator', header: 'Operator', nowrap: true, render: (u) => OPERATOR_LABELS[u.operator] },
   { key: 'status', header: 'Status', render: (u) => <AccountStatusBadge status={u.accountStatus} /> },
 ]
@@ -76,13 +76,16 @@ const EXPORT = {
     { header: 'Qeydiyyat tarixi', width: 20, type: 'datetime', value: (u) => u.registeredAt },
     { header: 'Nömrə', width: 16, value: (u) => phoneDigits(u.phone) },
     ...(['VEHICLES', 'LICENSES', 'EXAM', 'PREMIUM']).map((s) => ({ header: SERVICE_HEADERS[s], width: 20, value: (u) => statusesText(u.services[s], s) ?? '—' })),
-    { header: 'Kart', width: 12, value: (u) => (u.hasCard ? 'Əlavə edilib' : '—') },
+    { header: 'Kart', width: 14, value: (u) => cardText(u) },
     { header: 'Avto hesabat', width: 18, value: (u) => reportText(u) },
-    { header: 'Loto şansları', width: 14, value: (u) => u.lotteryChances },
+    { header: 'Loto şansları', width: 14, value: (u) => (u.lotteryChances > 0 ? u.lotteryChances : '—') },
     { header: 'Operator', width: 12, value: (u) => OPERATOR_LABELS[u.operator] },
     { header: 'Status', width: 10, value: (u) => USER_ACCOUNT_STATUS_LABELS[u.accountStatus] },
   ],
 }
+
+/** Kart on the list's last day, in the filter's words (Aktiv kart / Kartı silinmiş); "—" when never added. */
+const cardText = (u) => (!u.hasCard ? '—' : CARD_FILTER_LABELS[u.cardActive ? 'ACTIVE' : 'DELETED'])
 
 /** Avto hesabat reports a user bought by the day: "3 AZN × 2 · 6 AZN × 1"; "—" when none. */
 const reportText = (u) =>

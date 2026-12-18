@@ -80,6 +80,8 @@ describe('Abunəlik analitikası page', () => {
     // The total card shows Aktiv + Balans yoxdur (= the panels) under the subscribed parts, once.
     expect(Number(document.querySelector('[data-open="active"] [data-value]').dataset.value)).toBe(total)
     expect(document.querySelectorAll('[data-open]')).toHaveLength(1)
+    // Premium / İmtahan have Deaktiv, not Silinən (18.12.2026: only Vəsiqələr reads "Silinəni")
+    expect(document.querySelector('[data-open="active"]').textContent).toContain('Ümumi rəqəmi Deaktivi də sayır')
 
     // Cards (as-of date): per tenure group Aktiv and Aktiv + Balans yoxdur; they sum to the card / the chart's last month.
     const cards = await screen.findByRole('region', { name: /^Qeydiyyatdan bəri keçən müddət: .* vəziyyəti$/ })
@@ -103,6 +105,7 @@ describe('Abunəlik analitikası page', () => {
     expect(screen.queryByRole('region', { name: /^Qeydiyyatdan bəri keçən müddət: / })).toBeNull()
     // İmtahan has the same two trees (one count everywhere); never charged = Balans yoxdur, not its own row.
     expect(document.querySelectorAll('[data-open]')).toHaveLength(1)
+    expect(document.querySelector('[data-open="active"]').textContent).toContain('Ümumi rəqəmi Deaktivi də sayır')
     expect(document.querySelector('[data-total-part="subscribed"]')).not.toBeNull()
     expect(document.querySelector('[data-total-part="NEVER_PAID"]')).toBeNull()
   })

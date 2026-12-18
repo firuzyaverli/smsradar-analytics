@@ -1,4 +1,4 @@
-import { CircleCheck, CircleMinus, CirclePlus, Layers, Trash2, Wallet } from 'lucide-react'
+import { CircleCheck, CircleMinus, CirclePlus, CircleX, Layers, Trash2, Wallet } from 'lucide-react'
 import { useCallback, useMemo, useRef } from 'react'
 import { useUrlFilters } from '../../hooks/useUrlFilters'
 import { isOneOf, SERVICES } from '../../registry/enums'
@@ -164,7 +164,8 @@ function summaryFor(tab) {
             // Premium / İmtahan are not deleted, only deactivated (user, 10.12.2026)
             label: deletedLabelOf(tab),
             scope: 'snapshot',
-            icon: Trash2,
+            // a deactivated Premium / İmtahan is not deleted: no trash icon there; Vəsiqələr is deleted
+            icon: user ? CircleX : Trash2,
             tone: 'red',
             hint: user ? 'Son statusu Deaktiv olan istifadəçilər — açıq abunəliyi yoxdur.' : 'İndiyədək silinmiş vəsiqələr. İstifadəçi qalır, vəsiqəsi silinir.',
           },

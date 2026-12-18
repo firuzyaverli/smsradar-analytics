@@ -185,11 +185,10 @@ export function listUsers(ds, q) {
   const { chanceDays, reportDays, failedReportDays, cardsById } = indexes(ds)
   const services = servicesOn(ds, q.to)
   /** Kart on the day: ADDED = ever added; ACTIVE = a card on; DELETED = added, none on now. */
-  const cardMatches = (u, wanted, day) => {
+  const cardMatches = (u, wanted) => {
     if (!u.hasCard) return false
     if (wanted === 'ADDED') return true
-    const on = (cardsById.get(u.userId) ?? []).some((p) => p.from <= day && (!p.until || p.until > day))
-    return wanted === 'ACTIVE' ? on : !on
+    return wanted === 'ACTIVE' ? u.cardActive : !u.cardActive
   }
   // Hesab statusu on the list's last day, like every other column (user, 13.12.2026): a user deleted
   // after that day is still Aktiv there — the Ümumi panel card of a past day = this list.
@@ -216,11 +215,13 @@ export function listUsers(ds, q) {
       },
       // Up to the list's last day: added a card at any time until then (even if removed later).
       hasCard: !!cardFirstAt && cardFirstAt <= q.to,
+      // …and whether a card is on that day: the Kart column names it as the filter does (bug 5b, 18.12.2026)
+      cardActive: (cardsById.get(account.userId) ?? []).some((p) => p.from <= q.to && (!p.until || p.until > q.to)),
       services: services.get(account.userId) ?? emptyServices(),
     }))
     // A service filter keeps users with at least one subscription it counts (ANY: any status).
     .filter((u) => SERVICES.every((s) => !q.services?.[s] || serviceMatches(u.services[s], q.services[s])))
-    .filter((u) => (!q.lottery || u.lotteryChances > 0) && (!q.card || cardMatches(u, q.card, q.to)))
+    .filter((u) => (!q.lottery || u.lotteryChances > 0) && (!q.card || cardMatches(u, q.card)))
     // Avto hesabat package: bought at least one report of it by the day; FAILED_ANY: a failed attempt
     // by the day; FAILED_ONLY: failed attempts and no report bought (= analytics "Cəhd edib, ala bilməyənlər").
     .filter((u) => {

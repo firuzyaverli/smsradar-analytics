@@ -55,6 +55,20 @@ export const END_REASON_LABELS = {
   UNKNOWN: 'Naməlum',
 }
 
+/**
+ * Avtomobillər and Vəsiqələr: a subscription the user or the admin deactivates is deleted, so the
+ * reason reads "silib" there (18.12.2026) — the page's tree has "Silinən", not "Deaktiv edib".
+ */
+const DELETED_END_REASON_LABELS = {
+  USER_CANCELLED: 'İstifadəçi silib',
+  ADMIN_DEACTIVATED: 'Admin / call center silib',
+}
+const DELETING_SERVICES = ['VEHICLES', 'LICENSES']
+
+/** Why access stopped, named as the service names it. */
+export const endReasonLabel = (reason, service) =>
+  (DELETING_SERVICES.includes(service) ? DELETED_END_REASON_LABELS[reason] : undefined) ?? END_REASON_LABELS[reason]
+
 export const BILLING_STATUS_LABELS = {
   PAID: 'Ödənilib',
   PAYMENT_FAILED: 'Ödəniş alınmayıb',
@@ -247,7 +261,7 @@ const SUBSCRIPTION_TEXTS = {
   },
   populations: { ALL: 'Bütün abunəliklər', EVER_PAID: 'Ən azı bir dəfə ödənilənlər' },
   groups: { REGISTERED: 'Yeni əlavə olunan' },
-  categories: { REGISTERED: 'Yeni əlavə olunan', NEW: 'İlk dəfə aktiv olan', RETURNING: 'Yenidən aktivləşən' },
+  categories: { REGISTERED: 'Yeni əlavə olunan', NEW: 'İlk dəfə aktiv olan', RETURNING: 'Yenidən aktivləşən', ...DELETED_END_REASON_LABELS },
   chartTitles: { frequencyFlow: 'Deaktiv olanlar — neçə dəfə aktiv olub' },
   created: 'Əlavə olunub',
 }

@@ -218,7 +218,7 @@ export function SubscriptionAnalyticsPage() {
               {texts.unit === 'SUBSCRIPTION' ? ' Hər abunəlik ayrıca sayılır (bir istifadəçinin bir neçə abunəliyi ola bilər).' : ''}
               {/* bug 15: why Avtomobillər differs from the other tabs */}
               {svc === 'VEHICLES'
-                ? ' Avtomobillərdə "Deaktiv edib" yoxdur: silinən maşın real bazadan silinir və heç yerdə sayılmır (Ümumi panel kimi). Ona görə "Abunəsi olanlar" hazırda bazada ən azı bir maşını olan istifadəçilərdir; silinmiş maşınlar yalnız aylıq qrafiklərdə, mövcud olduqları aylarda görünür.'
+                ? ' Avtomobillərdə "Deaktiv edib" statusu yoxdur: istifadəçinin və ya adminin deaktiv etdiyi maşın real bazadan silinir: Ümumi-yə daxil deyil, ayrıca "Silinən" kimi göstərilir (Ümumi panel kimi). Ona görə "Abunəsi olanlar" hazırda bazada ən azı bir maşını olan istifadəçilərdir; silinmiş maşınlar yalnız aylıq qrafiklərdə, mövcud olduqları aylarda görünür ("İstifadəçi silib" / "Admin / call center silib" — silindikləri ayda).'
                 : ''}
               {canDrill ? ' Siyahını görmək üçün karta və ya qrafikdəki sütuna klikləyin.' : ''}
             </p>
@@ -269,7 +269,7 @@ function StatusTreeCard({ data, texts, service, canDrill, onDrill }) {
   }))
   const openLine = (
     <span data-open="active">
-      {texts.unit === 'USER' ? 'Faiz — qoşulanlara görə. ' : ''}Aktiv + Balans yoxdur (Ümumi paneldə bu iki sətrin cəmi{service === 'VEHICLES' ? '' : '; Ümumi rəqəmi Deaktivi də sayır'}):{' '}
+      {texts.unit === 'USER' ? 'Faiz — qoşulanlara görə. ' : ''}Aktiv + Balans yoxdur (Ümumi paneldə bu iki sətrin cəmi{service === 'VEHICLES' ? '' : `; Ümumi rəqəmi ${service === 'LICENSES' ? 'Silinəni' : 'Deaktivi'} də sayır`}):{' '}
       <span className="font-semibold tabular-nums text-text-primary" data-value={open.total}>
         {formatNumber(open.total)}
       </span>

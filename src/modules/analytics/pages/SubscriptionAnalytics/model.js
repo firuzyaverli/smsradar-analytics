@@ -5,7 +5,7 @@ import {
   ACCESS_STATUS_LABELS,
   BILLING_STATUS_LABELS,
   COMPLETED_DURATION_MODE_LABELS,
-  END_REASON_LABELS,
+  endReasonLabel,
   FLOW_GROUP_LABELS,
   LIFECYCLE_CHARTS,
   LIFECYCLE_TOTAL_CARD,
@@ -182,7 +182,7 @@ export function drillParams(drill) {
   return { chartId: drill.chartId, categoryId: drill.categoryId, ...(drill.mode ? { mode: drill.mode } : {}) }
 }
 
-export const endReasonText = (r) => (r ? (END_REASON_LABELS[r] ?? r) : '—')
+export const endReasonText = (r, service) => (r ? (endReasonLabel(r, service) ?? r) : '—')
 export const countOrDash = (v) => (v === null || v === undefined ? '—' : String(v))
 
 /**
@@ -216,7 +216,7 @@ const EXPORT_TAIL = [
   { header: 'İlk aktivləşmə', width: 20, type: 'datetime', value: (r) => r.firstActivatedAt },
   { header: 'Son aktivləşmə', width: 20, type: 'datetime', value: (r) => r.lastActivatedAt },
   { header: 'Son dayanma', width: 20, type: 'datetime', value: (r) => r.lastDeactivatedAt },
-  { header: 'Son dayanmanın səbəbi', width: 26, value: (r) => (r.lastDeactivationReason ? END_REASON_LABELS[r.lastDeactivationReason] : '') },
+  { header: 'Son dayanmanın səbəbi', width: 26, value: (r) => (r.lastDeactivationReason ? endReasonLabel(r.lastDeactivationReason, r.service) : '') },
   { header: 'Cari dövr (gün)', width: 12, value: (r) => durationDays(r.currentActiveDurationMs) },
   { header: 'Ümumi aktiv müddət (gün)', width: 12, value: (r) => durationDays(r.totalActiveDurationMs) },
   { header: 'Son bitmiş dövr (gün)', width: 12, value: (r) => durationDays(r.lastCompletedPeriodDurationMs) },

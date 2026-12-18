@@ -40,7 +40,7 @@ export function UserTimeline({ query, rowId }) {
     ['Dövr sayı', countOrDash(l.subscriptionPeriodCount)],
     ['İlk aktivləşmə', formatInstant(l.firstActivatedAt)],
     ['Son dayanma', formatInstant(l.lastDeactivatedAt)],
-    ['Son dayanmanın səbəbi', endReasonText(l.lastDeactivationReason)],
+    ['Son dayanmanın səbəbi', endReasonText(l.lastDeactivationReason, l.service)],
     ['Cari fasiləsiz dövr', formatDuration(l.currentActiveDurationMs)],
     ['Ümumi aktiv müddət', formatDuration(l.totalActiveDurationMs)],
     ['Qayıdış təsdiqlənib', l.hasConfirmedReactivation ? 'Bəli' : 'Xeyr'],
@@ -81,7 +81,7 @@ export function UserTimeline({ query, rowId }) {
                   </div>
                   {(p.endedAt || p.intervals.some((x) => x.grace)) && (
                     <p className="text-caption text-text-secondary">
-                      {p.endedAt ? `Dayanma səbəbi: ${endReasonText(p.endReason)}` : ''}
+                      {p.endedAt ? `Dayanma səbəbi: ${endReasonText(p.endReason, l.service)}` : ''}
                       {p.intervals.some((x) => x.grace) ? `${p.endedAt ? ' · ' : ''}Güzəşt müddəti daxildir` : ''}
                     </p>
                   )}

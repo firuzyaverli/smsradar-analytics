@@ -13,10 +13,8 @@ import { PageScaffold } from '../PageScaffold'
 /** Full phone shown as digits only: 994501234567. */
 const phoneDigits = (phone) => (phone ?? '').replace(/\D/g, '')
 
+// No free-text search and no Transaction / Subscription / User ID inputs (user, 18.12.2026).
 const FIELDS = [
-  { kind: 'id', param: 'transactionId', label: 'Transaction ID', placeholder: 'CHG-20261130-000001' },
-  { kind: 'id', numeric: true, param: 'subscriptionId', label: 'Subscription ID', placeholder: '48210' },
-  { kind: 'id', numeric: true, param: 'userId', label: 'User ID', placeholder: '104821' },
   { kind: 'sensitive', name: 'phone', label: 'Mobil', placeholder: '0501234567' },
   { kind: 'select', param: 'service', label: 'Xidmət', options: optionsOf(SERVICES, SERVICE_LABELS) },
   { kind: 'select', param: 'status', label: 'Status', options: optionsOf(CHARGE_STATUSES, CHARGE_STATUS_LABELS) },
@@ -83,14 +81,10 @@ function ChargesContent(ctx) {
         pageSize: r.pageSize,
         sortBy: r.sortBy,
         sortOrder: r.sortOrder,
-        search: r.search,
         phone: r.sensitive.phone,
         service: asEnum(SERVICES, r.params.service),
         status: asEnum(CHARGE_STATUSES, r.params.status),
         method: asEnum(CHARGE_METHODS, r.params.method),
-        subscriptionId: r.params.subscriptionId,
-        transactionId: r.params.transactionId,
-        userId: r.params.userId,
       }),
     [service],
   )
@@ -101,7 +95,6 @@ function ChargesContent(ctx) {
       <DetailList
         ctx={ctx}
         caption="Charge əməliyyatları cədvəli"
-        searchPlaceholder="ID və ya telefon"
         fields={FIELDS}
         columns={COLUMNS}
         rowKey={(c) => c.transactionId}

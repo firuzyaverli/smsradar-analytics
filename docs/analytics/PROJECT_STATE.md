@@ -7,8 +7,8 @@ Tarix: 18.12.2026. Panelin hazırkı vəziyyəti bir yerdə: səhifələr, bizne
 | | |
 |---|---|
 | Frontend | Hazırdır: 5 menyu bölməsi + 3 detal səhifəsi, DEMO data ilə |
-| Bilinən açıq bug | Yoxdur (BUG-01 – BUG-18 bağlanıb) |
-| Testlər | 55 fayl, 605 test keçir; lint təmiz, production build alınır |
+| Bilinən açıq bug | Yoxdur (BUG-01 – BUG-18 və 18.12.2026 siyahısı bağlanıb). Komandanın qərarını gözləyən sual: Log-dakı köhnə data ([§10](#10-açıq-məsələlər)) |
+| Testlər | 55 fayl, 606 test keçir; lint təmiz, production build alınır |
 | Backend, real avtorizasiya | Qoşulmayıb — növbəti mərhələ ([§10](#10-açıq-məsələlər)) |
 
 ## 1. Ümumi
@@ -73,7 +73,7 @@ Tarix: 18.12.2026. Panelin hazırkı vəziyyəti bir yerdə: səhifələr, bizne
 |---|---|---|
 | Premium, İmtahan | **istifadəçi**, son statusuna görə: açıq abunəliyi varsa onun statusu, yoxdursa Deaktiv | ən azı bir dəfə abunə olanlar = Aktiv + Balans yoxdur + Deaktiv |
 | Avtomobillər | abunəlik (hər maşın). Deaktiv edilən maşın real bazadan silinir. **Silinən** = indiyədək deaktiv edilib silinən maşınların cəmi — ayrıca göstərilir, Ümumi-yə daxil deyil | Aktiv + Balans yoxdur (bazada olanlar) |
-| Vəsiqələr | abunəlik (hər vəsiqə) | Aktiv + Balans yoxdur + Deaktiv |
+| Vəsiqələr | abunəlik (hər vəsiqə) | Aktiv + Balans yoxdur + **Silinən** (Deaktiv + Ləğv edilib) — Silinən Ümumi-yə daxildir |
 
 Kodda bir mənbə: `statusesOn` (`services/demoDetail.js`).
 
@@ -83,7 +83,7 @@ Kodda bir mənbə: `statusesOn` (`services/demoDetail.js`).
 
 ### Digər hesablamalar
 
-- **Loto şansı:** hər uğurlu Premium ödənişi bir şans. Seçilmiş günə qədər yığılır. Ayrıca şansı olan istifadəçilərin sayı da göstərilir.
+- **Loto şansı:** hər uğurlu Premium ödənişi bir şans. Seçilmiş günə qədər yığılır. Ayrıca şansı olan istifadəçilərin sayı da göstərilir. **DEMO-da** ödənişlər yalnız 01.01.2026-dan var (2024–2025 istifadəçilərinin ödəniş tarixçəsi yoxdur), ona görə Loto = 01.01.2026-dan bəri Premium ödənişləri (Charge analitikası → Premium ilə eyni rəqəm). Real bazada bütün tarixçə sayılacaq.
 - **Kart müştəriləri:** o günə qədər kart əlavə edənlər (kumulyativ, sonradan silsələr də).
 - **Snapshot və axın:** vəziyyət göstəriciləri intervalın son gününə aiddir, axın göstəriciləri interval ərzindəki cəmdir.
 
@@ -107,9 +107,10 @@ Kodda bir mənbə: `statusesOn` (`services/demoDetail.js`).
 | Kart | Göstərici |
 |---|---|
 | Avtomobillər | Aktiv / Balans yoxdur / **Silinən** ("Ümumi-yə daxil deyil"), Ümumi = Aktiv + Balans yoxdur. Aylıq qrafikdə Aktiv + Balans yoxdur üst-üstə, Silinən tooltip və cədvəldə ayrıca sətir |
-| Premium, İmtahan, Vəsiqələr | Aktiv / Balans yoxdur / Deaktiv, Ümumi = üçünün cəmi (Premium / İmtahan istifadəçi sayı) |
+| Premium, İmtahan | Aktiv / Balans yoxdur / Deaktiv, Ümumi = üçünün cəmi (istifadəçi sayı) |
+| Vəsiqələr | Aktiv / Balans yoxdur / **Silinən** ("Ümumi-yə daxildir"), Ümumi = üçünün cəmi (abunəlik sayı) |
 | Kart müştəriləri | Ümumi (son günə qədər kart əlavə edənlər) = Aktiv kart + Kartı silinmiş |
-| Loto şansları | Son günə qədər uğurlu Premium ödənişləri (şanslar) + "Şansı olan istifadəçilər" (keçidin açdığı siyahının sayı) |
+| Loto şansları | Son günə qədər uğurlu Premium ödənişləri (şanslar) + "Şansı olan istifadəçilər" (keçidin açdığı siyahının sayı). DEMO-da kartda qeyd: "01.01.2026-dan bəri Premium ödənişləri (demo ödəniş tarixçəsi bu gündən başlayır)" (`LOTTERY_DEMO_NOTE`) |
 | Premium + İmtahan aktiv | Son gündə hər ikisi aktiv olan istifadəçilər |
 | Avto hesabat | İnterval ərzində Uğurlu / Uğursuz / Cəmi cəhd. Klik — Abunəlik analitikası → Avto hesabat |
 | Ümumi istifadəçilər | Aktiv + Silinmiş (hesabı silinib) istifadəçilər |
@@ -130,11 +131,11 @@ Hər istifadəçi bir sətir. Bütün rəqəmlər seçilmiş günə qədərdir (
 
 | Sütun / filtr | Seçimlər | Mənası |
 |---|---|---|
-| Avtomobillər | Aktiv, Balans yoxdur, Aktiv + Balans yoxdur, Abunə yoxdur | O gündəki real abunəlik statusları. Bir neçə olanda "2 aktiv / 3" |
+| Avtomobillər | Aktiv, Balans yoxdur, Aktiv + Balans yoxdur, Abunə yoxdur | O gündəki real abunəlik statusları. **Bir format:** həmişə status adı; bir neçə abunəlik olanda adın yanında say — "Aktiv × 2 · Balans yoxdur × 1" (Avto hesabat sütunu kimi), bir sətirdə. Bütün xidmət sütunlarında, Abunəliklər cədvəlində və Excel-də eynidir (`pages/detail/serviceStatus.js`) |
 | Sürücülük vəsiqələri, İmtahan, Premium | Yuxarıdakılar + Deaktiv (Vəsiqələrdə Silinən) | Premium / İmtahanda Aktiv + Balans yoxdur + Deaktiv + Abunə yoxdur = bütün istifadəçilər |
-| Kart | Kart əlavə edənlər (Ümumi), Aktiv kart, Kartı silinmiş | O günə qədər |
+| Kart | Kart əlavə edənlər (Ümumi), Aktiv kart, Kartı silinmiş | O günə qədər. Sütun filtrin sözləri ilə: **Aktiv kart** / **Kartı silinmiş** / "—" (heç vaxt əlavə etməyib) |
 | Avto hesabat | 3 AZN, 6 AZN, Ən azı bir uğursuz cəhd, Cəhd edib, ala bilməyənlər | Paket: ən azı bir hesabat alanlar. Sütun: "3 AZN × 2 · 6 AZN × 1" |
-| Loto şansları | Loto şansı | Ən azı bir şansı olanlar, sütunda şans sayı |
+| Loto şansları | Loto şansı | Ən azı bir şansı olanlar, sütunda şans sayı; şans yoxdursa "—" (digər sütunlar kimi, Excel-də də) |
 | Status | Aktiv, Silinib | Hesabın siyahının son günündəki statusu |
 
 Nömrə tam göstərilir (`994XXXXXXXXX`), axtarış tam nömrə ilə də işləyir — Abunəliklər, analitika, Avtomobil əlavələri və Charge siyahıları ilə eyni. Excel export cari filtrlərlə bütün sətirləri yazır. Başqa filtr olmayanda rəqəmlər həmin günün gündəlik göstəricilərinə **tam bərabərdir** (`users_total`, `card_customers_total`, `auto_report_azn3/6`, `lottery_chances_total`, `<xidmət>_active` və s.).
@@ -163,7 +164,7 @@ Nömrə tam göstərilir (`994XXXXXXXXX`), axtarış tam nömrə ilə də işlə
 - Avtomobillər: hər maşın abunəliyi bir sətir (User ID, Mobil, Maşın nömrəsi, Status). Vəsiqələr: hər vəsiqə bir sətir. Premium, İmtahan: hər istifadəçi bir sətir.
 - Status seçilməyəndə: Avtomobillərdə Aktiv + Balans yoxdur (silinən maşın bazada deyil), digər tablarda Deaktiv / Silinən də daxil hamısı — siyahının sayı = Ümumi kartı. Status filtri: Aktiv / Balans yoxdur / Deaktiv (Vəsiqələrdə Silinən; Avtomobillərdə bu seçim yoxdur).
 - Xülasə kartları:
-  - **Bazadakı vəziyyət** (son gün): Ümumi, Aktiv, Balans yoxdur, Deaktiv / Silinən (Avtomobillərdə Ümumi-yə daxil deyil). Ümumi panellə eynidir.
+  - **Bazadakı vəziyyət** (son gün): Ümumi, Aktiv, Balans yoxdur, Deaktiv / Silinən (Avtomobillərdə Ümumi-yə daxil deyil). Ümumi panellə eynidir. İkon: Premium / İmtahanın **Deaktiv** kartında çarpaz dairə (abunəlik silinmir, deaktiv olur), Avtomobillər / Vəsiqələrin **Silinən** kartında zibil qutusu.
   - **Seçilmiş interval ərzində:** Yeni abunə və Premium / İmtahan-da **Deaktiv edən**, Avtomobillər / Vəsiqələr-də **Silinən**. Premium / İmtahan-da **istifadəçi** sayılır — intervalda bir neçə dəfə abunə olan və ya deaktiv edən bir dəfə; Avtomobillər / Vəsiqələr-də abunəlik.
   - Altında bölgü: **Aktiv ikən: X · Balans yoxdur ikən: Y**. Abunəlik analitikasının Aylıq hərəkəti ilə uzlaşır: "Aktiv ikən" = deaktiv olan (istifadəçi + admin) + ay içində deaktiv edib, ay sonuna yenə Aktiv olan; "Balans yoxdur ikən" orada ayrıca sətirdir. Hər 4 xidmətdə testlə yoxlanılır.
 - Kartlar yalnız tarixə görədir, cədvəlin filtrləri onları dəyişmir (Charge əməliyyatları və Avtomobillər səhifələrində də) — kartların altında yazılır.
@@ -181,12 +182,14 @@ Tablar: Premium, İmtahan, Avtomobillər, Vəsiqələr, Avto hesabat. Yuxarıda 
 | Tab | Ağac |
 |---|---|
 | Premium / İmtahan | Ümumi istifadəçilər = **Heç vaxt qoşulmayıb** + **Qoşulanlar**; qoşulanlar = **Aktiv** + **Balans yoxdur** + **Deaktiv edib** |
-| Avtomobillər / Vəsiqələr | Ümumi istifadəçilər = **Abunəsi yoxdur** + **Abunəsi olanlar** (istifadəçi); onların altında **Ümumi abunəliklər** = Aktiv + Balans yoxdur (+ Deaktiv edib, yalnız Vəsiqələr) — bir istifadəçinin bir neçə abunəliyi ola bilər |
+| Avtomobillər / Vəsiqələr | Ümumi istifadəçilər = **Abunəsi yoxdur** + **Abunəsi olanlar** (istifadəçi); onların altında **Ümumi abunəliklər** = Aktiv + Balans yoxdur (+ **Silinən**, yalnız Vəsiqələr) — bir istifadəçinin bir neçə abunəliyi ola bilər |
+
+Ağacın altındakı izah: Premium / İmtahanda "Ümumi rəqəmi **Deaktivi** də sayır", Vəsiqələrdə "Ümumi rəqəmi **Silinəni** də sayır" (testlə yoxlanılır). Avtomobillərdə: ağacda "Deaktiv edib" statusu yoxdur — deaktiv edilən maşın bazadan silinir, Ümumi-yə daxil deyil, ayrıca "Silinən" kimi göstərilir; silinmiş maşınlar yalnız aylıq qrafiklərdə, silindikləri ayda görünür.
 
 **Tarixçə ağacı** (eyni qoşulanlar / abunəliklər, 5 hissə, kəsişmir): **Aktiv, ilk dəfədən davam edir** + **Qayıdıb, yenə aktivdir** (cəmi = Aktiv) + **Bir dəfə aktiv olub, qayıtmayıb** + **Bir neçə dəfə aktiv olub, hazırda aktiv deyil** + **Heç vaxt aktiv olmayıb** (qoşulub, pulu bir dəfə də çıxmayıb); son üçünün cəmi = Balans yoxdur + Deaktiv edib.
 
 **Qrafiklər** — son 12 ay, ayın **içində** baş verənlər (tarixə görə vəziyyət yox). Hover yalnız həmin ayın və həmin qrafikin rəqəmlərini göstərir, aya klik həmin ayın siyahısını açır:
-- **Aylıq hərəkət** (`monthlyFlow`): qeydiyyatdan keçən (Avtomobil / Vəsiqə: yeni əlavə olunan abunəlik); aktiv olan — yeni / qayıdan; deaktiv olan — səbəbə görə. **Hər ay Aktiv olan − Deaktiv olan = Aktivlərdə dəyişmə:** ay içində həm başlayıb, həm dayanan sətir ayın sonuna görə bir tərəfdə sayılır. "Deaktiv olan" = Aktiv idi, Aktiv olmayan statusa keçdi (istifadəçi, admin və ya balans bitib). **Balans yoxdur ikən silinən** ayrıca sətirdir. Hesab qrafikin altında yazılır. Hər ayın sonu Ümumi panelin ay sonu rəqəmi ilə eynidir (Avtomobillərdə maşın mövcud olduğu aylarda sayılır).
+- **Aylıq hərəkət** (`monthlyFlow`): qeydiyyatdan keçən (Avtomobil / Vəsiqə: yeni əlavə olunan abunəlik); aktiv olan — yeni / qayıdan; deaktiv olan — səbəbə görə (adları [§5](#5-abunəlik-analitikasının-hesablama-qaydaları)-də: Avtomobillər / Vəsiqələrdə "İstifadəçi silib", Premium / İmtahanda "İstifadəçi deaktiv edib"). **Hər ay Aktiv olan − Deaktiv olan = Aktivlərdə dəyişmə:** ay içində həm başlayıb, həm dayanan sətir ayın sonuna görə bir tərəfdə sayılır. "Deaktiv olan" = Aktiv idi, Aktiv olmayan statusa keçdi (istifadəçi, admin və ya balans bitib). **Balans yoxdur ikən silinən** ayrıca sətirdir. Hesab qrafikin altında yazılır. Hər ayın sonu Ümumi panelin ay sonu rəqəmi ilə eynidir (Avtomobillərdə maşın mövcud olduğu aylarda sayılır).
 - **Kumulativ göstəricilər** (tək tarixli): aktivlər ilk aktivləşmədən bəri — Son 1 / 3 / 6 / 12 ay, 1 il və daha əvvəl.
 - **Deaktiv olanlar — neçə dəfə aktiv olub** (`frequencyFlow`): 1, 2, 3+ dəfə.
 - Yalnız Premium: **Qeydiyyatdan bəri keçən müddət** — abunəçilər köhnə istifadəçilərdir, yoxsa yeni qeydiyyatdan keçənlər; iki görünüş: Aktiv + Balans yoxdur və yalnız Aktiv.
@@ -249,6 +252,14 @@ Tablar: Premium, İmtahan, Avtomobillər, Vəsiqələr, Avto hesabat. Yuxarıda 
 | Balans yoxdur | `SYSTEM` | `NO_BALANCE` |
 | Deaktiv / Ləğv | `ADMIN` (admin, call center) | `ADMIN_DEACTIVATED` |
 | Deaktiv / Ləğv | `USER` | `USER_CANCELLED` |
+
+- **Səbəbin ekrandakı adı xidmətə görədir** (`registry/lifecycleMetrics.js` → `endReasonLabel(reason, service)`; qrafik, siyahı, Excel və Info eyni adı göstərir):
+
+| Səbəb | Premium, İmtahan | Avtomobillər, Vəsiqələr (deaktiv edilən silinir) |
+|---|---|---|
+| `USER_CANCELLED` | İstifadəçi deaktiv edib | İstifadəçi silib |
+| `ADMIN_DEACTIVATED` | Admin / call center deaktiv edib | Admin / call center silib |
+| `NO_BALANCE` | Balans yoxdur | Balans yoxdur |
 
 - Müddət hədləri: 1 gün = 24 saat, 1 ay = 30 gün, 1 il = 365 gün; aralıqlar `[min, max)`.
 - İstifadəçi aylıq qrafikin hər kateqoriyasında ayda bir dəfə sayılır.
@@ -320,7 +331,7 @@ src/
 
 ## 9. Testlər
 
-- 55 test faylı, 605 test. Windows-da PowerShell-dən işlədin (`maxWorkers: 25%`). Yük altında tam run bəzən timeout verir — düşən faylı ayrıca yoxlayın: `npx vitest run <fayl>`.
+- 55 test faylı, 606 test. Windows-da PowerShell-dən işlədin (`maxWorkers: 25%`). Yük altında tam run bəzən timeout verir — düşən faylı ayrıca yoxlayın: `npx vitest run <fayl>`.
 - Əsas yoxlamalar:
   - səhifələr arası eynilik: Ümumi panel = Abunəliklər = Ümumi statistika = diaqram = Abunəlik analitikası (`routes/consistency.test.js`, `services/lifecycle/lifecycleService.test.js`, `services/detailService.test.js`);
   - canlı an və bir an (`services/liveMoment.test.js`, `services/ServiceContext/oneMoment.test.js`, `routes/oneDay.test.js`, `hooks/useDayRollover.test.js`);
@@ -338,6 +349,7 @@ src/
    - uğursuz ödənişdən sonra çıxış dərhal kəsilirmi, yoxsa təkrar cəhdlər bitənə qədər qalır?
    - Avto hesabat: hesabat hansı maşına aiddir (nömrə, VIN, SMSRadar avtomobil ID-si)? Uğursuz cəhdlər saxlanılırmı? Pul çıxıb hesabat verilməyibsə (geri qaytarma) ayrıca status varmı?
 4. **Log** brauzerdə saxlanılır — komanda üçün backend saxlanması lazımdır.
+   - **Komandanın qərarı gözlənilir:** Log-da 03.12 və 17.12 tarixli köhnə data versiyası ilə Set edilmiş xanalar qalıb. Silinmir, "köhnə data" kimi boz göstərilir ([§4.2](#42-ümumi-statistika--analyticsusers)). Silinsinmi — komanda qərar verməlidir; lazım olsa gün sütunu başlıqdakı düymə ilə silinir.
 5. **IMPORTED (Excel) dataset** — import UI-ı silinib; kod backend gəldikdən sonra tam silinə bilər. Abunəlik analitikası onun üçün `UNAVAILABLE` qaytarır.
 6. **Real avtorizasiya** qoşulmalıdır ([§7](#7-icazələr)); ona qədər production build açılmır.
 7. **Real API halları:** xəta, boş cavab və yüklənmə yalnız simulyasiya ilə yoxlanıb, API qoşulanda yenidən yoxlanmalıdır. Cavab heç gəlmirsə yüklənmə göstəricisi qalır — vaxt limitini (timeout → xəta) backend adapteri verməlidir.
@@ -475,6 +487,7 @@ UserListRow = {
   autoReports: { AZN_3: number, AZN_6: number },  // `to` daxil olmaqla alınan (uğurlu) Avto hesabatlar, paketə görə
   lotteryChances: number,                       // `to` daxil olmaqla uğurlu Premium ödənişlərinin sayı
   hasCard: boolean,                             // `to`-ya qədər kart əlavə edib
+  cardActive: boolean,                          // `to` günü kartı var (hasCard && !cardActive = Kartı silinmiş)
   services: Record<Service, SubscriptionStatus[]>   // `to` günündəki abunəlik statusları (gündəlik snapshot ilə eyni)
 }
 
@@ -536,7 +549,7 @@ LifecycleQuery = {
 | `getFormerSubscriberFrequency` | — | `{ total, buckets }` (P1, P2, P3_PLUS, UNKNOWN) |
 | `getSubscriptionDurationDistribution` | `completedDurationMode?: 'lastCompletedPeriod' \| 'firstPeriod' \| 'totalActive'` | `{ mode, total, buckets }` |
 | `getChurnRecencyDistribution` | — | `{ total, buckets }` |
-| `getDeactivationReasonDistribution` | — | `{ total, buckets }` (USER_CANCELLED, NO_BALANCE — Balans yoxdur, ADMIN_DEACTIVATED, OTHER, UNKNOWN) |
+| `getDeactivationReasonDistribution` | — | `{ total, buckets }` (USER_CANCELLED, NO_BALANCE — Balans yoxdur, ADMIN_DEACTIVATED, OTHER, UNKNOWN; ekran adı xidmətə görə — [§5](#5-abunəlik-analitikasının-hesablama-qaydaları)) |
 | `getActiveSubscriberComposition` | — | `{ total, buckets }` (FIRST_PERIOD / RETURNING / UNKNOWN) |
 | `getChartTrend` | `chartId`: `monthlyFlow`, `frequencyFlow` | `{ months: { month: 'YYYY-MM', buckets: { id, label, count }[], activeEnd, activeStart, partial, deletedNotActive?, deactivatedBack? }[] }` (`deactivatedBack` yalnız `monthlyFlow`-da: ay içində deaktiv edib, ay sonuna yenə Aktiv olanlar; `deletedNotActive` yalnız `monthlyFlow`-da: ayda Aktiv olmadan — Balans yoxdur / Gözləmədə ikən — silinən / deaktiv edilən sətirlər; Abunəliklər `deletionsFromNoBalance` ilə eyni) (`partial` = vəziyyət tarixinin ayı və ay hələ bitməyib) — son 12 təqvim ayı, hər ayda baş verən hadisələr (cari ay vəziyyət tarixinədək). Kateqoriyaların qrupu (`REGISTERED` / `ACTIVATED` / `DEACTIVATED`) registry-dədir. `activeEnd` = ay sonu aktiv (`chartId: 'monthly'`, `categoryId: 'ACTIVE_END'`), `activeStart` = əvvəlki ayın `activeEnd`-i. Siyahı: `getLifecycleUsers({ chartId, categoryId, mode: 'YYYY-MM' })`. Başqa `chartId` → `UNAVAILABLE` |
 | `getMonthlyMovement` | — | `{ months: { month: 'YYYY-MM', REGISTERED, ACTIVATED, NEW, RETURNING, STOPPED, stopReasons: Record<EndReason, number>, ACTIVE_END, activeStart }[] }` (`ACTIVATED` = NEW və ya RETURNING, istifadəçi bir dəfə; `stopReasons` cəmi = STOPPED, ayda bitən son dövrün səbəbi) — vəziyyət tarixinin ayı daxil son 12 təqvim ayı (tarixçədən əvvəlki aylar yoxdur; cari ay vəziyyət tarixinədək). İstifadəçi sayıdır, hadisə sayı deyil. `activeStart` = əvvəlki ayın `ACTIVE_END`-i. Siyahı: `chartId: 'monthly'`, `categoryId`, `mode: 'YYYY-MM'` |

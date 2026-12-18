@@ -85,8 +85,10 @@ describe('detail pages — table, sort, pagination (spec §12)', () => {
     fireEvent.change(screen.getByLabelText('İmtahan'), { target: { value: 'NO_BALANCE' } })
     await waitFor(() => expect(search(router)).toContain('exam=NO_BALANCE'))
     expect(search(router)).not.toMatch(/[?&]page=/)
-    // one subscription shows its status; several show "N aktiv / M"
-    await waitFor(() => expect(tableRows().every((r) => r.textContent?.includes('Balans yoxdur') || /\d aktiv \/ \d/.test(r.textContent ?? ''))).toBe(true))
+    // one format (bug 5a, 18.12.2026): always the status names; several add counts ("Aktiv × 2 · Balans yoxdur × 1")
+    await waitFor(() => expect(tableRows().every((r) => r.textContent?.includes('Balans yoxdur'))).toBe(true))
+    expect(tableRows().some((r) => / × \d/.test(r.textContent ?? ''))).toBe(true)
+    expect(tableRows().some((r) => / aktiv \/ /.test(r.textContent ?? ''))).toBe(false)
   }, 15_000)
 
   it('a page beyond the last one falls back to the last page', async () => {
@@ -95,15 +97,18 @@ describe('detail pages — table, sort, pagination (spec §12)', () => {
     await waitFor(() => expect(tableRows().length).toBeGreaterThan(0))
   })
 
+  it('Charge əməliyyatları has no search and no ID inputs (user, 18.12.2026)', async () => {
+    await openPage(`/analytics/charges?${MONTH}`)
+    for (const label of ['Axtarış', 'Transaction ID', 'Subscription ID', 'User ID']) expect(screen.queryByLabelText(label)).toBeNull()
+    expect(screen.getByLabelText('Metod')).toBeInTheDocument()
+  })
+
   it('ID filters are exact and stored in the URL (debounced)', async () => {
-    const { router } = await openPage(`/analytics/charges?${MONTH}`)
-    const id = firstCellTexts()[0] ?? ''
-    fireEvent.change(screen.getByLabelText('Transaction ID'), { target: { value: id } })
-    await waitFor(() => expect(search(router)).toContain(`transactionId=${id}`))
-    await waitFor(() => expect(tableRows()).toHaveLength(1))
-    // Invalid characters are not committed.
-    fireEvent.change(screen.getByLabelText('Transaction ID'), { target: { value: 'a b' } })
-    expect(await screen.findByText('Yalnız hərf, rəqəm və “-”')).toBeInTheDocument()
+    const { router } = await openPage(`/analytics/events?${MONTH}&eventGroup=deactivation`)
+    const id = within(tableRows()[0]).getAllByRole('cell')[2]?.textContent ?? ''
+    fireEvent.change(screen.getByLabelText('Subscription ID'), { target: { value: id } })
+    await waitFor(() => expect(search(router)).toContain(`subscriptionId=${id}`))
+    await waitFor(() => expect(tableRows().every((r) => within(r).getAllByRole('cell')[2]?.textContent === id)).toBe(true))
     // numeric IDs (User ID, Subscription ID, NV ID — user, 12.12.2026): letters are not typed in at all
     fireEvent.change(screen.getByLabelText('User ID'), { target: { value: '1a2b' } })
     expect(screen.getByLabelText('User ID')).toHaveValue('12')

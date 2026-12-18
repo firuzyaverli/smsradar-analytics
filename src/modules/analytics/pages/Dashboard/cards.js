@@ -72,10 +72,21 @@ export const servicePartsOf = (prefix) => [
  */
 export const VEHICLES_DELETED = ['vehicles_inactive', 'Silinən']
 export const VEHICLES_DELETED_NOTE = 'Ümumi-yə daxil deyil'
+/** Vəsiqələr "Silinən" is part of Ümumi (Aktiv + Balans yoxdur + Silinən) — said on the card too (bug 3, 18.12.2026). */
+export const LICENSES_DELETED_NOTE = 'Ümumi-yə daxildir'
+const withNote = (key, value) => (key === 'licenses_inactive' ? { ...value, note: value.note ?? LICENSES_DELETED_NOTE } : value)
+/**
+ * Loto (bug 1, 18.12.2026): the demo base has payments only from DEMO_START_DATE (the users of
+ * 2024–2025 have no payment history), so its chances are the Premium payments since then — said on the card.
+ */
+export const LOTTERY_DEMO_NOTE = `${formatDisplayDate(DEMO_START_DATE)}-dan bəri Premium ödənişləri (demo ödəniş tarixçəsi bu gündən başlayır)`
+
 const vehiclesDeleted = (v) => {
   const d = v(...VEHICLES_DELETED)
   return { ...d, note: d.note ?? VEHICLES_DELETED_NOTE }
 }
+
+const withLotteryNote = (value, dataset) => (dataset === 'demo' && !value.note ? { ...value, note: LOTTERY_DEMO_NOTE } : value)
 
 export function buildStatCards(rows, dataset, range, moment = null) {
   // live: today's cards are as of the current minute (moment = `DD.MM.YYYY HH:mm`)
@@ -88,7 +99,7 @@ export function buildStatCards(rows, dataset, range, moment = null) {
     title: c.title,
     kind: 'SNAPSHOT',
     period: snapshotPeriod,
-    values: [...servicePartsOf(c.prefix).map(([key, label]) => v(key, label)), ...(c.prefix === 'vehicles' ? [vehiclesDeleted(v)] : []), v(`${c.prefix}_total`, 'Ümumi abunəliklər')],
+    values: [...servicePartsOf(c.prefix).map(([key, label]) => withNote(key, v(key, label))), ...(c.prefix === 'vehicles' ? [vehiclesDeleted(v)] : []), v(`${c.prefix}_total`, 'Ümumi abunəliklər')],
     link: detailLink('/analytics/subscriptions', dataset, range, { service: c.service }),
   }))
 
@@ -131,7 +142,7 @@ export function buildStatCards(rows, dataset, range, moment = null) {
     // Loto (user, 14.12.2026): the card counts chances, its list users — both are on the card
     {
       ...single('lottery', 'lottery_chances_total', 'SNAPSHOT', { pathname: '/analytics/users', search: `?${serializeFilters({ dataset, lottery: 'WITH', regTo: range.to }).toString()}` }),
-      values: [{ ...v('lottery_users_total', 'Şansı olan istifadəçilər'), note: 'siyahı bu istifadəçiləri açır' }, v('lottery_chances_total', getMetric('lottery_chances_total').label)],
+      values: [{ ...v('lottery_users_total', 'Şansı olan istifadəçilər'), note: 'siyahı bu istifadəçiləri açır' }, withLotteryNote(v('lottery_chances_total', getMetric('lottery_chances_total').label), dataset)],
     },
     // single('premium_exam', 'premium_exam_active_users', 'SNAPSHOT'),
     {
