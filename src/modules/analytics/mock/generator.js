@@ -618,7 +618,7 @@ export function generateDemoDataset(config) {
       }
       const s = subStates[k]
       const createdToday = k >= firstOfToday
-      const notBefore = createdToday ? Math.min(secondsOfDay(s.sub.createdAt) + 60, 86_399) : 0
+      let notBefore = createdToday ? Math.min(secondsOfDay(s.sub.createdAt) + 60, 86_399) : 0
       const at = () => instantOn(day, rng, notBefore, 86_399)
       const owner = s.owner
 
@@ -635,10 +635,14 @@ export function generateDemoDataset(config) {
         // The 30-day charge: money not taken → Balans yoxdur.
         let stoppedByCharge = false
         if (dayIndex >= chargeDay[k]) {
-          if (charge(s, instantOn(day, rng, 0, 40_000)) === 'FAILED') {
+          const chargedAt = instantOn(day, rng, 0, 40_000)
+          if (charge(s, chargedAt) === 'FAILED') {
             transition(s, 'SUBSCRIPTION_EXPIRED', 'NO_BALANCE', instantOn(day, rng, 40_001, 86_399)) // the paid 30 days ended
             stoppedByCharge = true
-          } else r = rng.next()
+          } else {
+            r = rng.next()
+            notBefore = secondsOfDay(chargedAt) + 1 // charged today: it can only be stopped after that
+          }
         }
         if (!stoppedByCharge) {
           // The user / admin stops it (deactivated, deleted ~5 minutes later = Ləğv edilib).

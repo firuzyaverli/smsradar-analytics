@@ -21,6 +21,7 @@ async function dashboardValues() {
     activated: card('activated'),
     deactivated: card('deactivated'),
     premiumActive: card('premium', 'Aktiv abunəliklər'),
+    vehicles: [card('vehicles'), card('vehicles', 'Aktiv abunəliklər'), card('vehicles', 'Balans yoxdur'), card('vehicles', 'Silinən')],
   }
 }
 
@@ -71,11 +72,6 @@ describe('cross-page consistency (DEMO, 01.11–30.11.2026)', () => {
     expect(await listTotal()).toBe(dash.additions)
     cleanup()
 
-    renderApp({ path: `/analytics/subscriptions?${MONTH}&service=PREMIUM`, service })
-    expect(await summaryValue('active')).toBe(dash.premiumActive)
-    cleanup()
-
-    // Abunəliklər shows the base state + new/deleted per service tab (no "Hamısı"; default Avtomobillər).
     const all = (await service.getSubscriptionSummary({ dataset: 'demo', from: '2026-11-01', to: '2026-11-30' })).data
     expect(all.activated).toBe(dash.activated)
     expect(all.deactivated).toBe(dash.deactivated)
@@ -88,12 +84,8 @@ describe('cross-page consistency (DEMO, 01.11–30.11.2026)', () => {
     cleanup()
 
     const subs = (await service.getSubscriptionSummary({ dataset: 'demo', from: '2026-11-01', to: '2026-11-30', service: 'VEHICLES' })).data
-    renderApp({ path: `/analytics/subscriptions?${MONTH}`, service })
-    for (const key of ['total', 'active', 'noBalance', 'created', 'deletions']) {
-      expect(await summaryValue(key)).toBe(subs[key])
-    }
-    // Avtomobillər (user, 12.12.2026): Silinən card = every deleted vehicle; Ümumi = Aktiv + Balans yoxdur
-    expect(await summaryValue('deleted')).toBe(subs.deleted)
+    // Avtomobillər (user, 12.12.2026): Silinən = every deleted vehicle; Ümumi = Aktiv + Balans yoxdur
+    expect([subs.total, subs.active, subs.noBalance, subs.deleted]).toEqual(dash.vehicles)
     expect(subs.deleted).toBeGreaterThan(0)
     expect(subs.total).toBe(subs.active + subs.noBalance)
   }, 30_000)

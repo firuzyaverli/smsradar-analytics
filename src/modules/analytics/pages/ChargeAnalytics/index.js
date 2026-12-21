@@ -1,34 +1,35 @@
 import { ChevronRight, CreditCard, Smartphone, Users, Wallet } from 'lucide-react'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { MonthlyChart } from '../../charts'
-import { monthlyChart } from '../../charts/monthly'
+import { monthlyChart, partialMonthNote } from '../../charts/monthly'
 import { CHARGE_METHOD_COLORS } from '../../charts/palette'
 import { ChartCard, ErrorState, KPI_CARD_CLASS, KpiHead, KpiWatermark, LoadingSkeleton, UnavailableState } from '../../components'
 import { useServiceQuery } from '../../hooks/useServiceQuery'
 import { useUrlFilters } from '../../hooks/useUrlFilters'
 import { usePermission } from '../../permissions'
-import { CHARGE_METHODS, isOneOf, SERVICES } from '../../registry/enums'
-import { CHARGE_METHOD_LABELS, CHARGE_METHOD_ONLY_LABELS, MESSAGES, SERVICE_LABELS } from '../../registry/labels'
+import { ALL_PAID_SERVICES_LABEL, PAID_SERVICE_LABELS, PAID_SERVICES } from '../../registry/autoReportMetrics'
+import { CHARGE_METHODS, isOneOf } from '../../registry/enums'
+import { CHARGE_METHOD_LABELS, CHARGE_METHOD_ONLY_LABELS, CHARGE_METHOD_PAYER_LABELS, MESSAGES } from '../../registry/labels'
 import { useAnalyticsService } from '../../services/ServiceContext'
+import { DEMO_REFERENCE_DATE } from '../../utils/datePresets'
 import { formatDisplayRange } from '../../utils/dates'
-import { formatNumber, formatSharesOfWhole } from '../../utils/format'
+import { formatNumber, formatShare } from '../../utils/format'
 import { serializeFilters } from '../../utils/urlFilters'
 import { PageScaffold } from '../PageScaffold'
 import { TreeCard } from '../SubscriptionAnalytics/TreeCard'
+import { PayersDrawer } from './PayersDrawer'
 
 /**
- * Charge analitikası (user, 13.12.2026): how subscriptions are paid — SMSRadar virtual balance,
- * operator balance or the card account. Only successful payments (the money was taken). Tabs:
- * Hamısı + each service. A method card opens the Ödəniş cəhdləri list with that method + Uğurlu
- * over the same days (the list count = the card).
+ * Charge analitikası: how many USERS pay with the SMSRadar virtual balance, the operator balance or
+ * the card (user, 21.12.2026: users, not payments or AZN — on the cards and in the chart). Only
+ * successful payments count (the money was taken): the subscriptions' charges and, since 21.12.2026,
+ * the one-time Avto hesabat payments. Tabs: Hamısı + each service + Avto hesabat. Every number opens
+ * its users (PayersDrawer; the list count = the number).
  */
-const TABS = [['', 'Hamısı'], ...SERVICES.map((s) => [s, SERVICE_LABELS[s]])]
+const TABS = [['', 'Hamısı'], ...PAID_SERVICES.map((s) => [s, PAID_SERVICE_LABELS[s]])]
 const METHOD_ICONS = { VIRTUAL_BALANCE: Wallet, MOBILE_BALANCE: Smartphone, BANK_CARD: CreditCard }
 const METHOD_TONES = { VIRTUAL_BALANCE: 'violet', MOBILE_BALANCE: 'teal', BANK_CARD: 'blue' }
-
-/** Shares of the three methods ("45,3%", az-AZ comma), summing to exactly 100,0%. */
-const methodShares = (byMethod) => Object.fromEntries(formatSharesOfWhole(CHARGE_METHODS.map((m) => byMethod(m))).map((v, i) => [CHARGE_METHODS[i], v]))
 
 export function ChargeAnalyticsPage() {
   return (
@@ -42,7 +43,7 @@ function ChargeAnalyticsContent({ range, dataset, refreshToken }) {
   const service = useAnalyticsService()
   const detailsAllowed = usePermission('analytics.view_details')
   const { filters, setFilters } = useUrlFilters('chargeAnalytics')
-  const tab = isOneOf(SERVICES, filters.service) ? filters.service : ''
+  const tab = isOneOf(PAID_SERVICES, filters.service) ? filters.service : ''
   const svc = tab || undefined
 
   const loadSummary = useMemo(
@@ -50,14 +51,13 @@ function ChargeAnalyticsContent({ range, dataset, refreshToken }) {
     [service, dataset, range.from, range.to, svc],
   )
   const loadMonthly = useMemo(() => () => service.getChargeMethodMonthly({ dataset, to: range.to, service: svc }), [service, dataset, range.to, svc])
+  const [drill, setDrill] = useState(null)
+  const openPayers = (d) => setDrill({ ...d, query: { dataset, from: range.from, to: range.to, service: svc } })
   const summary = useServiceQuery(loadSummary, refreshToken)
   const monthly = useServiceQuery(loadMonthly, refreshToken)
 
-  /** The Ödəniş cəhdləri list behind a card: same days, Uğurlu, that method (none = the total card). */
-  const listLink = (method) => ({
-    pathname: '/analytics/charges',
-    search: `?${serializeFilters({ dataset, from: range.from, to: range.to, service: svc, status: 'SUCCESS', method }).toString()}`,
-  })
+  /** The payments themselves (Uğurlu, the same days and tab), Avto hesabat included. */
+  const paymentsLink = { pathname: '/analytics/charges', search: `?${serializeFilters({ dataset, from: range.from, to: range.to, service: svc, status: 'SUCCESS' }).toString()}` }
 
   const s = summary.state
   const result = s.status === 'success' ? s.data : s.status === 'loading' ? s.previous : undefined
@@ -65,7 +65,7 @@ function ChargeAnalyticsContent({ range, dataset, refreshToken }) {
   if (s.status === 'error') body = <ErrorState onRetry={summary.refresh} />
   else if (!result) body = <LoadingSkeleton rows={3} />
   else if (result.availability === 'UNAVAILABLE' || !result.data) body = <UnavailableState title={dataset === 'imported' ? MESSAGES.metricUnavailableForDataset : MESSAGES.noDataInRange} />
-  else body = <Summary data={result.data} tab={tab} range={range} listLink={detailsAllowed ? listLink : null} />
+  else body = <Summary data={result.data} tab={tab} range={range} paymentsLink={detailsAllowed ? paymentsLink : null} onDrill={detailsAllowed ? openPayers : null} />
 
   return (
     <>
@@ -87,34 +87,32 @@ function ChargeAnalyticsContent({ range, dataset, refreshToken }) {
         })}
       </div>
       {body}
-      <MethodsByMonth query={monthly} />
+      <MethodsByMonth query={monthly} to={range.to} />
+      {drill && <PayersDrawer drill={drill} onClose={() => setDrill(null)} />}
     </>
   )
 }
 
-function Summary({ data, tab, range, listLink }) {
-  const { total, methods, users } = data
-  const shares = methodShares((m) => methods[m].payments)
-  const userShares = formatSharesOfWhole([...CHARGE_METHODS.map((m) => users.onlyOne[m]), users.several])
-  const totalLink = listLink?.()
-  const totalLabel = `Uğurlu ödənişlər: ${formatNumber(total.payments)}`
-  const scope = tab ? SERVICE_LABELS[tab] : 'bütün abunəliklər'
+function Summary({ data, tab, range, paymentsLink, onDrill }) {
+  const { methods, users } = data
+  const scope = tab ? PAID_SERVICE_LABELS[tab] : ALL_PAID_SERVICES_LABEL
   return (
     <>
       <p className="-mt-2 text-caption text-text-secondary">
-        {formatDisplayRange(range.from, range.to)} · {scope}: yalnız uğurlu ödənişlər (pul çıxıb). Hər ödəniş bir abunəlik dövrüdür (1 AZN).
-        Uğursuz cəhdlər sayılmır.
+        {formatDisplayRange(range.from, range.to)} · {scope}: hər metodla ən azı bir uğurlu ödəniş etmiş istifadəçilərin sayı. Bir neçə metodla
+        ödəyən istifadəçi hər birində sayılır, ona görə üç rəqəmin cəmi ödəniş edənlərin sayından çox ola bilər.
+        {paymentsLink && (
+          <>
+            {' '}
+            <Link to={paymentsLink} className="font-semibold text-primary hover:underline">
+              Ödənişlərin siyahısı
+            </Link>
+          </>
+        )}
       </p>
-      <section aria-label="Ödənişlər — metoda görə" className="grid grid-cols-1 gap-[var(--layout-gap)] sm:grid-cols-2 xl:grid-cols-4">
-        <CardShell dataCard="total" link={totalLink} label={totalLink ? `${totalLabel} — siyahını aç` : 'Uğurlu ödənişlər'}>
-          <div className="flex items-start justify-between gap-2">
-            <KpiHead icon={Wallet} tone="amber" value={formatNumber(total.payments)} valueAttr={String(total.payments)} label="Uğurlu ödənişlər" caption={`${formatNumber(total.amount)} AZN · ${formatNumber(total.users)} istifadəçi`} />
-            {totalLink && <ChevronRight size={18} className="mt-1 shrink-0 text-text-secondary" aria-hidden="true" />}
-          </div>
-          <p className="mt-auto pt-3 text-caption text-text-secondary">Üç metodun cəmi</p>
-        </CardShell>
+      <section aria-label="Ödəyən istifadəçilər — metoda görə" className="grid grid-cols-1 gap-[var(--layout-gap)] lg:grid-cols-3">
         {CHARGE_METHODS.map((m) => (
-          <MethodCard key={m} method={m} value={methods[m]} share={shares[m]} link={listLink?.(m)} />
+          <MethodCard key={m} method={m} count={methods[m].users} total={users.total} onDrill={onDrill} />
         ))}
       </section>
       <TreeCard
@@ -126,105 +124,102 @@ function Summary({ data, tab, range, listLink }) {
           label: 'Ödəniş edən istifadəçilər',
           caption: 'Seçilmiş günlərdə ən azı bir uğurlu ödənişi olanlar',
           count: users.total,
+          drill: { part: 'all', title: 'Ödəniş edən istifadəçilər' },
         }}
         leaves={[
-          ...CHARGE_METHODS.map((m, i) => ({
+          ...CHARGE_METHODS.map((m) => ({
             id: m,
             label: CHARGE_METHOD_ONLY_LABELS[m],
             note: 'bütün ödənişləri bu metodla',
             count: users.onlyOne[m],
-            shareText: userShares[i],
             dot: CHARGE_METHOD_COLORS[m],
+            drill: { part: m, title: `Ödəniş edən istifadəçilər — ${CHARGE_METHOD_ONLY_LABELS[m]}` },
           })),
-          { id: 'several', label: 'Bir neçə metodla', note: 'ən azı iki fərqli metodla ödəyib', count: users.several, shareText: userShares[CHARGE_METHODS.length], dot: '#94A3B8' },
+          {
+            id: 'several',
+            label: 'Bir neçə metodla',
+            note: 'ən azı iki fərqli metodla ödəyib',
+            count: users.several,
+            dot: '#94A3B8',
+            drill: { part: 'several', title: 'Ödəniş edən istifadəçilər — Bir neçə metodla' },
+          },
         ]}
         footer={`Faiz — ödəniş edənlərə görə. Dörd hissənin cəmi = ${formatNumber(users.total)}; hər istifadəçi yalnız birində sayılır.`}
-        canDrill={false}
-        onDrill={() => {}}
+        canDrill={Boolean(onDrill)}
+        onDrill={onDrill}
       />
     </>
   )
 }
 
-/** A KPI card: a link to its list when the user may open lists, otherwise a plain card. */
-function CardShell({ dataCard, link, label, children }) {
-  return link ? (
-    <Link to={link} data-card={dataCard} aria-label={label} className={`${KPI_CARD_CLASS} outline-offset-2 hover:shadow-[0_4px_16px_rgba(16,24,40,0.10)]`}>
+/** Users who paid with the method at least once; opens their list when the user may open lists. */
+function MethodCard({ method, count, total, onDrill }) {
+  const label = CHARGE_METHOD_PAYER_LABELS[method]
+  const canOpen = Boolean(onDrill) && count > 0
+  const body = (
+    <>
       <KpiWatermark />
-      {children}
-    </Link>
+      <div className="flex w-full items-start justify-between gap-2">
+        <KpiHead
+          icon={METHOD_ICONS[method]}
+          tone={METHOD_TONES[method]}
+          value={formatNumber(count)}
+          valueAttr={String(count)}
+          label={label}
+          caption={`Ödəniş edən istifadəçilərin payı: ${formatShare(count, total)}`}
+        />
+        {canOpen && <ChevronRight size={18} className="mt-1 shrink-0 text-text-secondary" aria-hidden="true" />}
+      </div>
+    </>
+  )
+  return canOpen ? (
+    <button
+      type="button"
+      data-card={method}
+      aria-label={`${label}: ${formatNumber(count)} — siyahını aç`}
+      onClick={() => onDrill({ part: `WITH_${method}`, title: label })}
+      className={`${KPI_CARD_CLASS} w-full text-left outline-offset-2 hover:shadow-[0_4px_16px_rgba(16,24,40,0.10)]`}
+    >
+      {body}
+    </button>
   ) : (
-    <article data-card={dataCard} aria-label={label} className={KPI_CARD_CLASS}>
-      <KpiWatermark />
-      {children}
+    <article data-card={method} aria-label={label} className={KPI_CARD_CLASS}>
+      {body}
     </article>
   )
 }
 
-function MethodCard({ method, value, share, link }) {
-  const Icon = METHOD_ICONS[method]
-  const body = (
-    <>
-      <div className="flex items-start justify-between gap-2">
-        <KpiHead icon={Icon} tone={METHOD_TONES[method]} value={formatNumber(value.payments)} valueAttr={String(value.payments)} label={CHARGE_METHOD_LABELS[method]} />
-        {link && <ChevronRight size={18} className="mt-1 shrink-0 text-text-secondary" aria-hidden="true" />}
-      </div>
-      <dl className="mt-4 flex flex-col gap-1.5 border-t border-border pt-3">
-        {[
-          ['Ödənişlərin payı', share],
-          ['Məbləğ', `${formatNumber(value.amount)} AZN`],
-          ['Bu metodla ödəyən istifadəçi', formatNumber(value.users)],
-        ].map(([k, v]) => (
-          <div key={k} className="flex items-baseline justify-between gap-3">
-            <dt className="text-caption text-text-secondary">{k}</dt>
-            <dd className="text-body font-semibold text-text-primary tabular-nums" data-value={k}>
-              {v}
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </>
-  )
-  return (
-    <CardShell dataCard={method} link={link} label={link ? `${CHARGE_METHOD_LABELS[method]}: ${formatNumber(value.payments)} ödəniş, ${share} — siyahını aç` : CHARGE_METHOD_LABELS[method]}>
-      {body}
-    </CardShell>
-  )
-}
-
-/** Month-by-month chart model (pure → unit-tested): one stacked column per month, a part per method. */
+/**
+ * Month-by-month chart model (pure → unit-tested): three columns side by side per month, one per
+ * method. Never stacked: a user of several methods is in each of them.
+ */
 export function methodsChartData(months) {
   return monthlyChart({
     months: months.map((m) => m.month),
     notes: months.map((m) => (m.partial ? 'Ay hələ bitməyib' : null)),
-    groups: [
-      {
-        id: 'payments',
-        label: 'Uğurlu ödənişlər',
-        series: CHARGE_METHODS.map((method) => ({ id: method, name: CHARGE_METHOD_LABELS[method], color: CHARGE_METHOD_COLORS[method], data: months.map((m) => m[method]) })),
-        total: months.map((m) => m.total),
-      },
-    ],
-    footer: (i) => {
-      const shares = methodShares((method) => months[i][method])
-      return CHARGE_METHODS.map((method) => ({ name: `${CHARGE_METHOD_LABELS[method]} — pay`, value: shares[method] }))
-    },
+    groups: CHARGE_METHODS.map((method) => {
+      const name = CHARGE_METHOD_LABELS[method]
+      return { id: method, label: name, series: [{ id: method, name, color: CHARGE_METHOD_COLORS[method], data: months.map((m) => m[method]) }] }
+    }),
+    footer: (i) => [{ name: 'Ödəniş edən istifadəçilər', value: formatNumber(months[i].total) }],
   })
 }
 
-function MethodsByMonth({ query }) {
+function MethodsByMonth({ query, to }) {
   const s = query.state
   const result = s.status === 'success' ? s.data : s.status === 'loading' ? s.previous : undefined
   const months = result?.data?.months ?? null
   const data = useMemo(() => (months && months.length ? methodsChartData(months) : null), [months])
+  const partialNote = partialMonthNote(to, DEMO_REFERENCE_DATE)
   const state = s.status === 'error' ? 'ERROR' : !result ? 'LOADING' : !data ? 'UNAVAILABLE' : data.series.every((x) => x.data.every((v) => v === 0)) ? 'EMPTY' : 'SUCCESS'
   return (
     <ChartCard
       id="charge-methods-monthly"
-      title="Uğurlu ödənişlər — metoda görə, aylar üzrə"
-      period={months?.length ? `Hər ay: uğurlu ödənişlər · son ${months.length} ay` : 'Hər ay: uğurlu ödənişlər'}
+      title="Ödəyən istifadəçilər — metoda görə, aylar üzrə"
+      period={months?.length ? `Hər ay: həmin metodla ən azı bir dəfə ödəyən istifadəçilər · son ${months.length} ay` : 'Hər ay: həmin metodla ən azı bir dəfə ödəyən istifadəçilər'}
       state={state}
       table={data?.table}
+      note={partialNote}
       onRetry={query.refresh}
     >
       {data && <MonthlyChart data={data} />}

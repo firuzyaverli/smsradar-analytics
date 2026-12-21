@@ -7,7 +7,7 @@ import { NAV_ITEMS } from '../../routes/navigation'
 export function AnalyticsSidebar({ collapsed, onToggleCollapsed, onNavigate, variant = 'rail' }) {
   const { permissions } = useAuth()
   const [params] = useSearchParams()
-  // Exactly this section's page, or a page that belongs to it (Hadisələr → Abunəliklər, Ödəniş
+  // Exactly this section's page, or a page that belongs to it (Hadisələr → Ümumi panel, Ödəniş
   // cəhdləri → Charge analitikası); an unknown sub-path (404) selects nothing (user, 14.12.2026).
   const { pathname } = useLocation()
   const current = pathname.replace(/\/+$/, '')

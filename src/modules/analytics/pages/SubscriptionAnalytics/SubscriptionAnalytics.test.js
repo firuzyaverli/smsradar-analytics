@@ -204,7 +204,7 @@ describe('Abunəlik analitikası page', () => {
     await waitFor(() => expect(document.querySelectorAll('[data-chart^="lifecycle-autoReport-"]')).toHaveLength(2))
     await waitFor(() => expect(document.querySelectorAll('[data-chart][data-state="LOADING"]')).toHaveLength(0))
     // no lifecycle wording on this tab
-    expect(screen.queryByText('Hazırda aktiv istifadəçilər')).toBeNull()
+    expect(screen.queryByText('Aktiv istifadəçilər')).toBeNull()
 
     const { cards } = (await service.getAutoReportSummary({ dataset: 'demo', asOf: AS_OF })).data
     const part = (id) => document.querySelector(`[data-total-part="${id}"] [data-value]`).getAttribute('data-value')

@@ -45,11 +45,11 @@ export const AUTO_REPORT_FILTERS = ['AZN_3', 'AZN_6', 'FAILED_ANY', 'FAILED_ONLY
 /**
  * Ümumi statistika service filter (status on the list's last day): Aktiv, Balans yoxdur, or
  * OPEN = Aktiv + Balans yoxdur (the Log's Hamısı column). No filter = Hamısı (everyone).
- * DEACTIVATED = had it, now only deleted ones (Deaktiv); NONE = never had it (Abunə yoxdur) —
- * user, 12.12.2026. Avtomobillər has no Deaktiv: a deleted vehicle is gone from the base.
+ * DEACTIVATED = had it, now only deleted ones (Deaktiv). Avtomobillər has no Deaktiv: a deleted vehicle is gone from the base.
+ * No "Abunə yoxdur" (never had it) type: the user does not want it (21.12.2026).
  */
-export const SERVICE_FILTERS = ['ACTIVE', 'NO_BALANCE', 'OPEN', 'DEACTIVATED', 'NONE']
-export const VEHICLE_SERVICE_FILTERS = ['ACTIVE', 'NO_BALANCE', 'OPEN', 'NONE']
+export const SERVICE_FILTERS = ['ACTIVE', 'NO_BALANCE', 'OPEN', 'DEACTIVATED']
+export const VEHICLE_SERVICE_FILTERS = ['ACTIVE', 'NO_BALANCE', 'OPEN']
 
 /**
  * Balans yoxdur = Balans yoxdur + Gözləmədə (waits for the money) on every page (user, 09.12.2026):
@@ -66,9 +66,7 @@ export const statusMatches = (status, wanted) =>
     ? OPEN_STATUSES.includes(status)
     : wanted === 'NO_BALANCE'
       ? NO_BALANCE_STATUSES.includes(status)
-      : wanted === 'DELETED'
-        ? DELETED_SUBSCRIPTION_STATUSES.includes(status)
-        : status === wanted
+      : status === wanted
 
 /**
  * A deleted subscription: Deaktiv and Ləğv edilib are one status for the business (Deaktiv = Ləğv).

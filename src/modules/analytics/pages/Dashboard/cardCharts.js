@@ -1,4 +1,4 @@
-import { monthLabel, monthlyChart } from '../../charts/monthly'
+import { monthLabel, monthlyChart, partialMonthNote, partialMonthOf } from '../../charts/monthly'
 import { CARD_CHART_COLORS } from '../../charts/palette'
 import { movementMonthsOf } from '../../registry/lifecycleMetrics'
 import { getMetric, isMetricAvailable } from '../../registry/metrics'
@@ -126,17 +126,13 @@ function monthEnd(month, to) {
   return last > to ? to : last
 }
 
-/** The month of `to` when `to` is not its last day ('YYYY-MM'), else null: its column is not a whole month. */
-export const partialMonthOf = (to) => (addDays(to, 1).slice(0, 7) === to.slice(0, 7) ? to.slice(0, 7) : null)
-
 /**
  * The charts do not follow the date filter's start (17.12.2026: "Son 7 gün" still shows a year) — said
  * above them, with the month that is not whole. `today` = the data's last day.
  */
 export function cardChartsNote(to, today) {
-  const month = partialMonthOf(to)
-  const partial = !month ? '' : to === today ? ` ${monthLabel(month)}: ay davam edir, sütun ${formatDisplayDate(to)} tarixinədəkdir.` : ` ${monthLabel(month)}: ay tam deyil, sütun ${formatDisplayDate(to)} tarixinədəkdir.`
-  return `Aylıq qrafiklər tarix filtrinin başlanğıcından asılı deyil: həmişə son tarixədək (${formatDisplayDate(to)}) son 12 ayı göstərir.${partial}`
+  const partial = partialMonthNote(to, today)
+  return `Aylıq qrafiklər tarix filtrinin başlanğıcından asılı deyil: həmişə son tarixədək (${formatDisplayDate(to)}) son 12 ayı göstərir.${partial && ` ${partial}`}`
 }
 
 /** Card subtitle: what a column means + the months shown. */

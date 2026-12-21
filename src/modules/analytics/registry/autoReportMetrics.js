@@ -1,5 +1,5 @@
-import { AUTO_REPORT_PACKAGES, AUTO_REPORT_STATUSES } from './enums'
-import { AUTO_REPORT_PACKAGE_LABELS, AUTO_REPORT_STATUS_LABELS } from './labels'
+import { AUTO_REPORT_PACKAGES, AUTO_REPORT_STATUSES, SERVICES } from './enums'
+import { AUTO_REPORT_PACKAGE_LABELS, AUTO_REPORT_STATUS_LABELS, SERVICE_LABELS } from './labels'
 
 /**
  * Avto hesabat metric registry. A report is a ONE-TIME paid check of
@@ -14,6 +14,11 @@ import { AUTO_REPORT_PACKAGE_LABELS, AUTO_REPORT_STATUS_LABELS } from './labels'
 /** Tab id on the Abunəlik analitikası page (beside the subscription services). */
 export const AUTO_REPORT_SERVICE = 'AUTO_REPORT'
 export const AUTO_REPORT_TITLE = 'Avto hesabat'
+
+/** Charge analitikası: everything users pay for — the subscription services + Avto hesabat (user, 21.12.2026). */
+export const PAID_SERVICES = [...SERVICES, AUTO_REPORT_SERVICE]
+export const PAID_SERVICE_LABELS = { ...SERVICE_LABELS, [AUTO_REPORT_SERVICE]: AUTO_REPORT_TITLE }
+export const ALL_PAID_SERVICES_LABEL = 'Bütün abunəliklər və Avto hesabat'
 
 /** Month / day columns: one stacked column per status, its packages stacked inside. */
 export const AUTO_REPORT_GROUPS = AUTO_REPORT_STATUSES

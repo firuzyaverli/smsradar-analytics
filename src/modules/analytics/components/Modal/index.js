@@ -45,10 +45,16 @@ export function Modal({ title, onClose, closable = true, footer, children, size 
     const dialog = dialogRef.current
     const first = dialog?.querySelector(FOCUSABLE)
     ;(first ?? dialog)?.focus()
-    const { overflow } = document.body.style
+    // The scrollbar disappears with the scroll lock: its width stays reserved, or the page behind
+    // would get wider and its filters would move (user, 21.12.2026).
+    const { overflow, paddingRight } = document.body.style
+    const page = document.documentElement.clientWidth
+    const scrollbar = page > 0 ? window.innerWidth - page : 0
     document.body.style.overflow = 'hidden'
+    if (scrollbar > 0) document.body.style.paddingRight = `${scrollbar}px`
     return () => {
       document.body.style.overflow = overflow
+      document.body.style.paddingRight = paddingRight
       opener?.focus()
     }
   }, [])

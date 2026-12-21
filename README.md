@@ -22,11 +22,10 @@ Production build mock auth-u ehtiva etmir. Real auth qoşulana qədər o, “Avt
 
 | Menyu | Ünvan | Məzmun |
 |---|---|---|
-| Ümumi panel | `/analytics/dashboard` | 13 KPI kartı və qrafiklər, seçilmiş tarix intervalı üzrə |
+| Ümumi panel | `/analytics/dashboard` | 12 KPI kartı və qrafiklər, seçilmiş tarix intervalı üzrə |
 | Ümumi statistika | `/analytics/users` | Hər istifadəçi bir sətir. Seçilmiş günə qədər bütün göstəricilər, filtrlər, Excel export, **Set → Log** |
-| Abunəliklər | `/analytics/subscriptions` | Avtomobillər, Premium, İmtahan, Vəsiqələr: statuslar və xülasə kartları |
 | Abunəlik analitikası | `/analytics/subscription-analytics` | Premium, İmtahan, Avtomobillər, Vəsiqələr abunəlik həyat dövrü və Avto hesabat; hər tab Ümumi istifadəçilərdən başlayır; siyahı, Info, Excel |
-| Charge analitikası | `/analytics/charge-analytics` | Uğurlu abunəlik ödənişlərinin virtual balans, operator balansı və kart üzrə bölgüsü |
+| Charge analitikası | `/analytics/charge-analytics` | Virtual balans, operator balansı və kartla ödəyən istifadəçilərin sayı (abunəliklər və Avto hesabat), siyahıları, Excel |
 
 `/analytics/vehicles`, `/analytics/events` və `/analytics/charges` menyuda yoxdur, kartlardan açılır.
 

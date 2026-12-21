@@ -17,13 +17,12 @@ function navLabels() {
 }
 
 describe('permission provider', () => {
-  it('DEMO default grants all permissions and shows the five sidebar sections only (no Charge əməliyyatları, no Avtomobillər)', async () => {
+  it('DEMO default grants all permissions and shows the four sidebar sections only (no Charge əməliyyatları, no Avtomobillər)', async () => {
     renderApp()
     await screen.findByRole('heading', { name: 'Ümumi panel' })
     expect(navLabels()).toEqual([
       'Ümumi panel',
       'Ümumi statistika',
-      'Abunəliklər',
       'Abunəlik analitikası',
       'Charge analitikası',
     ])

@@ -203,7 +203,7 @@ export function createLifecycleService({ now, source = () => demoLifecycleSource
         return {
           months: months.map((month) => {
             const m = { month, buckets: countChart(c, pop, month).buckets, activeEnd: activeAt(month), activeStart, partial: isPartial(month) }
-            // Aylıq hərəkət: deleted / deactivated while not Aktiv (Abunəliklər "Balans yoxdur ikən")
+            // Aylıq hərəkət: deleted / deactivated while not Aktiv (getSubscriptionSummary "Balans yoxdur ikən")
             if (q.chartId === 'monthlyFlow') {
               m.deletedNotActive = pop.reduce((n, r) => n + (deletedNotActiveIn(r, month) ? 1 : 0), 0)
               // deactivated from Aktiv but Aktiv again at the month's end (not in "Deaktiv olan")

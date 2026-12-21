@@ -1,6 +1,6 @@
 import { Package, UserPlus, UserRound } from 'lucide-react'
 import { useId, useMemo, useState } from 'react'
-import { KPI_CARD_CLASS, KpiHead, KpiWatermark } from '../../../components'
+import { KPI_CARD_CLASS, KpiHead } from '../../../components'
 import { LIFECYCLE_CATEGORY_COLORS, ordinalColors } from '../../../charts/palette'
 import { useServiceQuery } from '../../../hooks/useServiceQuery'
 import { AUTO_REPORT_CHARTS, autoReportCardById } from '../../../registry/autoReportMetrics'
@@ -10,7 +10,7 @@ import { formatNumber } from '../../../utils/format'
 import { autoReportDailyData, autoReportMonthlyData } from '../autoReportModel'
 import { formatShare, monthLabel } from '../model'
 import { MonthlyCard } from '../MonthlyCard'
-import { breakdownRow, TreeCard, wholeCardClick } from '../TreeCard'
+import { breakdownRow, ClickableHead, TreeCard, wholeCardClick } from '../TreeCard'
 
 /**
  * Avto hesabat tab: a one-time paid report on a car's history (3 AZN / 6 AZN) — not a
@@ -141,12 +141,11 @@ function TriedByPackageCard({ cards, onDrill }) {
   const head = <KpiHead icon={Package} tone="blue" value={formatNumber(cards.tried)} valueAttr={String(cards.tried)} label="Cəhd edənlər — paketə görə" caption="Yuxarıdakı cəhd edənlər: aldıqları və ya ala bilmədikləri paket" />
   return (
     <section aria-label="Cəhd edənlər — paketə görə" className={`${KPI_CARD_CLASS} ${headAction ? 'cursor-pointer' : ''}`} data-card="triedByPackage" {...wholeCardClick(headAction)}>
-      <KpiWatermark />
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
         <div className="lg:w-64 lg:shrink-0">
           {headAction ? (
             <button type="button" onClick={headAction} aria-label={`Cəhd edənlər: ${formatNumber(cards.tried)} — siyahını aç`} className="-m-2 block w-[calc(100%+1rem)] rounded-xl p-2 text-left hover:bg-neutral-bg/60">
-              {head}
+              <ClickableHead>{head}</ClickableHead>
             </button>
           ) : (
             head

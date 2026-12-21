@@ -15,6 +15,7 @@ import {
   VEHICLE_SERVICE_FILTERS,
   VEHICLE_STATUSES,
 } from '../registry/enums'
+import { PAID_SERVICES } from '../registry/autoReportMetrics'
 import { DEMO_CONFIG } from '../mock/config'
 import { demoHistoryFrom } from '../mock/generator'
 import { isValidCalendarDate, isWithin } from './dates'
@@ -26,7 +27,7 @@ import { isValidCalendarDate, isWithin } from './dates'
  * read from or written to the URL.
  */
 
-export const PAGE_IDS = ['dashboard', 'users', 'vehicles', 'subscriptions', 'events', 'charges', 'lifecycle', 'chargeAnalytics']
+export const PAGE_IDS = ['dashboard', 'users', 'vehicles', 'events', 'charges', 'lifecycle', 'chargeAnalytics']
 
 /** The default dataset is left out of the URL. */
 const DEFAULT_DATASETS = new Set(['demo'])
@@ -77,13 +78,6 @@ export const PAGE_PARAMS = {
     sortBy: enumOf(['addedAt', 'vehicleId', 'userId', 'status', 'platform']),
     ...PAGED,
   },
-  subscriptions: {
-    service: enumOf(SERVICES),
-    // Aktiv / Balans yoxdur / deleted (Deaktiv or Silinən; Avtomobillər has none — the page ignores it there)
-    status: enumOf(['ACTIVE', 'NO_BALANCE', 'DELETED']),
-    sortBy: enumOf(['userId']),
-    ...PAGED,
-  },
   lifecycle: {
     // AUTO_REPORT = Avto hesabat (one-time reports, not a subscription — its own tab)
     service: enumOf(['PREMIUM', 'EXAM', 'VEHICLES', 'LICENSES', 'AUTO_REPORT']),
@@ -104,10 +98,10 @@ export const PAGE_PARAMS = {
   },
   // Charge analitikası: no service = Hamısı
   chargeAnalytics: {
-    service: enumOf(SERVICES),
+    service: enumOf(PAID_SERVICES),
   },
   charges: {
-    service: enumOf(SERVICES),
+    service: enumOf(PAID_SERVICES),
     status: enumOf(CHARGE_STATUSES),
     method: enumOf(CHARGE_METHODS),
     subscriptionId: idValidator,
@@ -224,4 +218,4 @@ export function pageIdFromPath(pathname) {
   return m && isOneOf(PAGE_IDS, m[1]) ? m[1] : null
 }
 
-export const DETAIL_PAGES = ['users', 'vehicles', 'subscriptions', 'events', 'charges']
+export const DETAIL_PAGES = ['users', 'vehicles', 'events', 'charges']

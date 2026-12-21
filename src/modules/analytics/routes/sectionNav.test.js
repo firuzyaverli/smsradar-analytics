@@ -8,13 +8,19 @@ const selected = () => [...new Set([...document.querySelectorAll('nav[aria-label
 
 describe('sidebar: the section of the page', () => {
   it.each([
-    ['/analytics/events', '/analytics/subscriptions'],
-    ['/analytics/vehicles', '/analytics/subscriptions'],
+    ['/analytics/events', '/analytics/dashboard'],
+    ['/analytics/vehicles', '/analytics/dashboard'],
     ['/analytics/charges', '/analytics/charge-analytics'],
     ['/analytics/users', '/analytics/users'],
   ])('%s → %s', async (path, section) => {
     renderApp({ path })
     await waitFor(() => expect(selected()).toEqual([section]))
+  })
+
+  it('Abunəliklər is removed (user, 21.12.2026): its old address is a 404', async () => {
+    renderApp({ path: '/analytics/subscriptions?service=PREMIUM' })
+    await screen.findByText(/tapılmadı/)
+    expect(selected()).toEqual([])
   })
 
   it('404 under a section: nothing selected; the tab name has no trailing dot', async () => {

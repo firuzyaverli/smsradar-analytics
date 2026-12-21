@@ -19,8 +19,10 @@ const TOOLTIP = {
  * is applied, or an error says which range still applies.
  * `onError(message | null)`: the parent shows the error itself (a toolbar, where a message under the
  * filter would move the filters next to it — 17.12.2026); otherwise it is shown under the filter.
+ * `applied` = the range in effect: a date that was not chosen shows the applied one, muted and without
+ * ×, instead of an empty field over a filtered page (user, 21.12.2026). It is not written into the URL.
  */
-export function DateRangeFilter({ dataset, selected, preset, actualToday, importedBounds, onChange, onError, disabled }) {
+export function DateRangeFilter({ dataset, selected, applied, preset, actualToday, importedBounds, onChange, onError, disabled }) {
   const id = useId()
   // Bu gün, Dünən, Son 7 gün, Cari ay; any other range is typed in the from/to fields.
   const presets = [...STANDARD_PRESETS, ...(dataset === 'imported' ? (['datasetLast7']) : [])]
@@ -97,7 +99,7 @@ export function DateRangeFilter({ dataset, selected, preset, actualToday, import
         >
           {/* Placeholders: displayed, never selectable. */}
           <option value="" disabled hidden>
-            Tarix seçin
+            {applied ? 'Bütün dövr' : 'Tarix seçin'}
           </option>
           {shown === 'custom' && (
             <option value="custom" disabled hidden>
@@ -123,7 +125,8 @@ export function DateRangeFilter({ dataset, selected, preset, actualToday, import
         <DateInput
           key={'from-' + fieldsKey}
           label="Başlanğıc tarix"
-          value={pair.shown.from ?? null}
+          value={pair.shown.from ?? applied?.from ?? null}
+          isDefault={!pair.shown.from}
           max={today}
           fallback={calendarFallback}
           disabled={disabled}
@@ -137,7 +140,8 @@ export function DateRangeFilter({ dataset, selected, preset, actualToday, import
         <DateInput
           key={'to-' + fieldsKey}
           label="Son tarix"
-          value={pair.shown.to ?? null}
+          value={pair.shown.to ?? applied?.to ?? null}
+          isDefault={!pair.shown.to}
           max={today}
           fallback={calendarFallback}
           disabled={disabled}

@@ -125,14 +125,10 @@ describe('buildStatCards', () => {
     expect(gap.values[0]).toMatchObject({ value: null, availability: 'PARTIAL', note: NOTE_PARTIAL })
   })
 
-  it('every card is linked and carries dataset and range', () => {
+  it('every card but the four service cards is linked and carries dataset and range', () => {
     const cards = buildStatCards([], 'imported', range)
     expect(cards.filter((c) => c.link).map((c) => c.id)).toEqual([
       'users_total',
-      'vehicles',
-      'licenses',
-      'premium',
-      'exam',
       'card_customers',
       'lottery',
       'auto_report',
@@ -144,15 +140,13 @@ describe('buildStatCards', () => {
     // Kart müştəriləri / Loto (user, 12.12.2026): Ümumi statistika with its own filter at the last day
     expect(find(cards, 'card_customers').link).toEqual({ pathname: '/analytics/users', search: '?dataset=imported&card=ADDED&regTo=2026-11-30' })
     expect(find(cards, 'lottery').link).toEqual({ pathname: '/analytics/users', search: '?dataset=imported&lottery=WITH&regTo=2026-11-30' })
-    // Avto hesabat opens its tab of Abunəlik analitikası at the card's last day (an inclusive as-of date).
-    expect(find(cards, 'auto_report').link).toEqual({ pathname: '/analytics/subscription-analytics', search: '?dataset=imported&service=AUTO_REPORT&asOf=2026-11-30' })
+    // Avto hesabat opens its attempts of the card's interval (21.12.2026).
+    expect(find(cards, 'auto_report').link).toEqual({ pathname: '/analytics/charges', search: '?dataset=imported&from=2026-11-24&to=2026-11-30&service=AUTO_REPORT' })
     // Yeni istifadəçilər opens İstifadəçilər with its own Qeydiyyat tarixi.
     // Links write "to"/"regTo" = the card's last day (30.11).
     expect(find(cards, 'users_total').link).toEqual({ pathname: '/analytics/users', search: '?dataset=imported&regTo=2026-11-30' })
     expect(find(cards, 'new_users').link?.search).toBe('?dataset=imported&regFrom=2026-11-24&regTo=2026-11-30')
-    const premium = new URLSearchParams(find(cards, 'premium').link?.search)
-    expect(find(cards, 'premium').link?.pathname).toBe('/analytics/subscriptions')
-    expect(Object.fromEntries(premium)).toEqual({ dataset: 'imported', from: '2026-11-24', to: '2026-11-30', service: 'PREMIUM' })
+    for (const id of ['vehicles', 'licenses', 'premium', 'exam']) expect(find(cards, id).link, id).toBeUndefined()
     // Aktivləşən / Deaktiv olan (user, 12.12.2026): each opens its own event list with its own filter
     expect(find(cards, 'activated').link).toEqual({ pathname: '/analytics/events', search: '?dataset=imported&from=2026-11-24&to=2026-11-30&eventGroup=activation' })
     expect(find(cards, 'deactivated').link).toEqual({ pathname: '/analytics/events', search: '?dataset=imported&from=2026-11-24&to=2026-11-30&eventGroup=deactivation' })

@@ -67,7 +67,6 @@ export const SERVICE_FILTER_LABELS = {
   NO_BALANCE: 'Balans yoxdur',
   OPEN: 'Aktiv + Balans yoxdur',
   DEACTIVATED: 'Deaktiv',
-  NONE: 'Abunə yoxdur',
 }
 
 export const LOTTERY_FILTER_LABELS = {
@@ -127,6 +126,13 @@ export const CHARGE_METHOD_LABELS = {
   VIRTUAL_BALANCE: 'SMSRadar virtual balans',
   MOBILE_BALANCE: 'Operator balansı',
   BANK_CARD: 'Kart hesabı',
+}
+
+/** Charge analitikası method cards: the number is users, not payments. */
+export const CHARGE_METHOD_PAYER_LABELS = {
+  VIRTUAL_BALANCE: 'SMSRadar virtual balansı ilə ödəyən istifadəçilər',
+  MOBILE_BALANCE: 'Operator balansı ilə ödəyən istifadəçilər',
+  BANK_CARD: 'Kartla ödəyən istifadəçilər',
 }
 
 /** Charge analitikası users tree: whole names, so a proper name (SMSRadar) is never lower-cased. */

@@ -104,7 +104,7 @@ const WITH_ACTIVE_END = ['monthlyFlow']
 
 /**
  * Aylıq hərəkət: deleted (Avtomobillər / Vəsiqələr) or deactivated (Premium / İmtahan) while not
- * Aktiv — not a "Deaktiv olan"; with it the month adds up to Abunəliklər "Silinən" / "Deaktiv edən".
+ * Aktiv — not a "Deaktiv olan"; with it the month adds up to getSubscriptionSummary "Silinən" / "Deaktiv edən".
  */
 export const deletedNotActiveLabel = (texts) => (texts.unit === 'SUBSCRIPTION' ? 'Balans yoxdur ikən silinən' : 'Balans yoxdur ikən deaktiv edən')
 const DELETED_NOT_ACTIVE_COLOR = '#94a3b8'

@@ -213,12 +213,11 @@ export function SubscriptionAnalyticsPage() {
         ) : (
           <>
             <p className="-mt-2 text-caption text-text-secondary">
-              {SERVICE_LABELS[svc]} · {liveMomentLabel(asOf, result.generatedAt, service.isLive) ?? `${formatDisplayDate(asOf)} günün sonu`} (Bakı vaxtı) · {texts.populations[population]}:{' '}
-              {formatNumber(result.data.total)} {texts.noun}.
+              {SERVICE_LABELS[svc]} · {liveMomentLabel(asOf, result.generatedAt, service.isLive) ?? `${formatDisplayDate(asOf)} günün sonu`} (Bakı vaxtı) · {texts.populations[population]}.
               {texts.unit === 'SUBSCRIPTION' ? ' Hər abunəlik ayrıca sayılır (bir istifadəçinin bir neçə abunəliyi ola bilər).' : ''}
               {/* bug 15: why Avtomobillər differs from the other tabs */}
               {svc === 'VEHICLES'
-                ? ' Avtomobillərdə "Deaktiv edib" statusu yoxdur: istifadəçinin və ya adminin deaktiv etdiyi maşın real bazadan silinir: Ümumi-yə daxil deyil, ayrıca "Silinən" kimi göstərilir (Ümumi panel kimi). Ona görə "Abunəsi olanlar" hazırda bazada ən azı bir maşını olan istifadəçilərdir; silinmiş maşınlar yalnız aylıq qrafiklərdə, mövcud olduqları aylarda görünür ("İstifadəçi silib" / "Admin / call center silib" — silindikləri ayda).'
+                ? ' İstifadəçinin və ya adminin sildiyi maşın bazadan çıxır, ona görə aşağıdakı ağaclarda sayılmır (Ümumi paneldə ayrıca "Silinən" kimi göstərilir) və yalnız aylıq qrafiklərdə, mövcud olduğu aylarda görünür.'
                 : ''}
               {canDrill ? ' Siyahını görmək üçün karta və ya qrafikdəki sütuna klikləyin.' : ''}
             </p>
@@ -249,12 +248,12 @@ export function SubscriptionAnalyticsPage() {
 
 /**
  * Status tree (every tab, user 09.12.2026) — the same counts as the Ümumi panel, Ümumi
- * statistika and Abunəliklər, by the last status:
+ * statistika, by the last status:
  * - Premium / İmtahan (users): Ümumi istifadəçilər = Heç vaxt qoşulmayıb + Qoşulanlar;
  *   Qoşulanlar = Aktiv + Balans yoxdur + Deaktiv edib.
  * - Avtomobillər / Vəsiqələr (subscriptions): Ümumi abunəliklər = Aktiv + Balans yoxdur (+ Deaktiv
  *   edib on Vəsiqələr; a deleted vehicle is gone from the real DB).
- * "Aktiv" is the "Hazırda aktiv" card (data-card="active").
+ * "Aktiv" is the active card (data-card="active").
  */
 function StatusTreeCard({ data, texts, service, canDrill, onDrill }) {
   const { total, segments, subscribed, open, population } = data
@@ -269,7 +268,7 @@ function StatusTreeCard({ data, texts, service, canDrill, onDrill }) {
   }))
   const openLine = (
     <span data-open="active">
-      {texts.unit === 'USER' ? 'Faiz — qoşulanlara görə. ' : ''}Aktiv + Balans yoxdur (Ümumi paneldə bu iki sətrin cəmi{service === 'VEHICLES' ? '' : `; Ümumi rəqəmi ${service === 'LICENSES' ? 'Silinəni' : 'Deaktivi'} də sayır`}):{' '}
+      {texts.unit === 'USER' ? 'Faiz — qoşulanlara görə. ' : ''}Aktiv + Balans yoxdur (Ümumi paneldə bu iki sətrin cəmi; Ümumi rəqəmi {service === 'LICENSES' ? 'Silinəni' : 'Deaktivi'} də sayır):{' '}
       <span className="font-semibold tabular-nums text-text-primary" data-value={open.total}>
         {formatNumber(open.total)}
       </span>
@@ -296,7 +295,8 @@ function StatusTreeCard({ data, texts, service, canDrill, onDrill }) {
           count: users.owners,
           partsTotal: { label: texts.total.label, note: texts.owners.parts, count: subscribed.total, shareText: 'abunəlik', drill: { cardId: SUBSCRIBED_CARD.id } },
           parts,
-          footer: openLine,
+          // Avtomobillər: Aktiv + Balans yoxdur is the Ümumi abunəliklər line itself — not repeated
+          footer: service === 'VEHICLES' ? null : openLine,
         }}
         canDrill={canDrill}
         onDrill={onDrill}
@@ -339,7 +339,7 @@ function HistoryTreeCard({ data, texts, canDrill, onDrill }) {
   return (
     <TreeCard
       dataCard="history"
-      heading="Neçə dəfə aktiv olub və indi aktivdirmi"
+      heading="Neçə dəfə aktiv olub və hələ aktivdirmi"
       head={{
         icon: History,
         tone: 'violet',
@@ -375,7 +375,7 @@ function LifecycleChart({ def, query, refreshToken, onDrill, children }) {
   const texts = lifecycleTextsOf(svc)
   const data = months ? chartTrendData(def.id, months, texts) : null
   const title = texts.chartTitles[def.id] ?? LIFECYCLE_CHARTS[def.id].title
-  // Aylıq hərəkət: why "Deaktiv olan" is less than Abunəliklər "Silinən" (user, 10.12.2026).
+  // Aylıq hərəkət: why "Deaktiv olan" is less than getSubscriptionSummary "Silinən" (user, 10.12.2026).
   const last = months?.at(-1)
   const notActiveNote =
     last && last.deletedNotActive !== undefined
@@ -393,8 +393,7 @@ function LifecycleChart({ def, query, refreshToken, onDrill, children }) {
               {monthLabel(last.month)}: Aktiv olan − Deaktiv olan = Aktivlərdə dəyişmə. «Deaktiv olan» — {formatNumber(allStopped)} (Aktiv idi, Aktiv olmayan statusa keçdi: istifadəçi,
               admin və ya balans bitib); onlardan istifadəçi + admin — {formatNumber(stopped)}
               {back > 0 ? `; ay içində deaktiv edib, ay sonuna yenə Aktiv olan — ${formatNumber(back)} (yalnız «Aktiv olan»da sayılır)` : ''}. {label} —{' '}
-              {formatNumber(last.deletedNotActive)}: artıq Aktiv deyildi, ona görə «Deaktiv olan»a daxil deyil (tooltipdə və cədvəldə ayrıca sətir). Cəmi {formatNumber(total)} = Abunəliklər
-              səhifəsində «{panel}».
+              {formatNumber(last.deletedNotActive)}: artıq Aktiv deyildi, ona görə «Deaktiv olan»a daxil deyil (tooltipdə və cədvəldə ayrıca sətir). Cəmi {formatNumber(total)} = ay ərzində «{panel}».
             </p>
           )
         })()
@@ -551,7 +550,7 @@ function CumulativeIndicators({ query, refreshToken, onDrill }) {
     <section aria-label={LIFECYCLE_CHARTS.cumulative.title} className="rounded-[var(--radius-card)] border border-border bg-card p-[var(--layout-card-padding)] shadow-[var(--shadow-card)]">
       <h3 className="text-body font-semibold text-text-primary">{LIFECYCLE_CHARTS.cumulative.title}</h3>
       <p className="mb-3 text-caption text-text-secondary">
-        Hazırda aktiv olanlar, ilk aktivləşmə tarixinə görə. Göstəricilər üst-üstə düşür: "Son 12 ay" + "1 il və daha əvvəl" = {texts.cards.active.label.toLocaleLowerCase('az')}.
+        Vəziyyət tarixində aktiv olanlar, ilk aktivləşmə tarixinə görə. Göstəricilər üst-üstə düşür: "Son 12 ay" + "1 il və daha əvvəl" = {texts.cards.active.label.toLocaleLowerCase('az')}.
       </p>
       <ul className="grid grid-cols-2 gap-2 sm:grid-cols-5">
         {buckets.filter(isShown).map((b) => {

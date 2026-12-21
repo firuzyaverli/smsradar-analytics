@@ -25,7 +25,6 @@ function lazyPage(permission, load) {
 export const DashboardPage = lazyPage('analytics.view', () => import('../pages/Dashboard').then((m) => m.DashboardPage))
 export const UsersPage = lazyPage('analytics.view_details', () => import('../pages/Users').then((m) => m.UsersPage))
 export const VehiclesPage = lazyPage('analytics.view_details', () => import('../pages/Vehicles').then((m) => m.VehiclesPage))
-export const SubscriptionsPage = lazyPage('analytics.view_details', () => import('../pages/Subscriptions').then((m) => m.SubscriptionsPage))
 export const SubscriptionAnalyticsPage = lazyPage('analytics.view', () =>
   import('../pages/SubscriptionAnalytics').then((m) => m.SubscriptionAnalyticsPage),
 )

@@ -1,4 +1,5 @@
 import { DELETED_STATUSES, fullPhoneOf, isActivation, isDeactivation, isLotteryChance, SINGLE_SUBSCRIPTION_SERVICES } from '../mock/generator'
+import { AUTO_REPORT_SERVICE } from '../registry/autoReportMetrics'
 import { NO_BALANCE_STATUSES, SERVICES, statusMatches, vehicleStatusOf } from '../registry/enums'
 import { addDays, calendarDateOf, isWithin, maxDate, minDate } from '../utils/dates'
 import { idContains, matchesEventFilters, matchesId, matchesMaskedPhone, matchesPlate, platformRank, serviceRank, sortRows, statusRank } from './detailQueries'
@@ -122,19 +123,16 @@ const USER_SORT = {
 
 /**
  * Subscriptions of one service a filter counts: none = all, OPEN = Aktiv + Balans yoxdur (Gözləmədə
- * included), DEACTIVATED = the deleted ones of a user with no open one, NONE = nothing (never had it),
- * otherwise that status.
+ * included), DEACTIVATED = the deleted ones of a user with no open one, otherwise that status.
  */
 const matching = (list, wanted) => {
   if (!wanted) return list
-  if (wanted === 'NONE') return []
   if (wanted === 'DEACTIVATED') return list.every(isDeletedStatus) ? list : []
   return list.filter((s) => statusMatches(s, wanted))
 }
-/** Does a user's list of one service match the filter (NONE = no subscription of it at all)? */
-const serviceMatches = (list, wanted) => (wanted === 'NONE' ? list.length === 0 : matching(list, wanted).length > 0)
-/** A `statuses` list filter (Abunəliklər: Aktiv + Balans yoxdur; Balans yoxdur includes Gözləmədə). */
-const listedStatus = (statuses, status) => !statuses || statuses.some((w) => statusMatches(status, w))
+/** Does a user's list of one service match the filter? */
+const serviceMatches = (list, wanted) => matching(list, wanted).length > 0
+const emptyServices = () => ({ VEHICLES: [], PREMIUM: [], EXAM: [], LICENSES: [] })
 
 /** Statuses of every user's subscriptions per service on a day (cached per dataset and day). */
 const servicesCache = new WeakMap()
@@ -200,7 +198,7 @@ export function listUsers(ds, q) {
         (!q.platform || u.platform === q.platform) &&
         (!q.accountStatus || statusOnDay(u) === q.accountStatus) &&
         matchesId(u.userId, q.userId) &&
-        // the full number, as on Abunəliklər and the analytics (bug 8, 10.12.2026)
+        // the full number, as on the analytics (bug 8, 10.12.2026)
         matchesMaskedPhone(fullPhoneOf(u.userId, u.maskedPhone), phone) &&
         (!search || idContains(u.userId, search) || matchesMaskedPhone(fullPhoneOf(u.userId, u.maskedPhone), search)),
     )
@@ -313,136 +311,6 @@ export function vehicleSummary(ds, { from, to }) {
 }
 
 // ---- Subscriptions --------------------------------------------------------------------------
-
-const STATUS_SORT = {
-  subscriptionId: (s) => s.subscriptionId,
-  userId: (s) => s.userId,
-  service: (s) => serviceRank(s.service),
-  status: (s) => statusRank(s.status),
-}
-
-/** Status view: snapshot of the range's LAST day — historical status is never inferred. */
-export function listSubscriptionStatuses(ds, q) {
-  const { userById, subById } = indexes(ds)
-  const { search, phone } = textOf(q)
-  const rows = []
-  for (const s of ds.snapshotsOn(q.to)) {
-    if ((q.service && s.service !== q.service) || (q.status && s.status !== q.status)) continue
-    if (!matchesId(s.subscriptionId, q.subscriptionId) || !matchesId(s.userId, q.userId)) continue
-    const sub = subById.get(s.subscriptionId)
-    if (!sub) continue
-    const owner = userById.get(s.userId)
-    const maskedPhone = owner ? fullPhoneOf(owner.userId, owner.maskedPhone) : ''
-    if (!matchesMaskedPhone(maskedPhone, phone)) continue
-    if (
-      search &&
-      ![s.subscriptionId, s.userId, sub.object.id].some((id) => idContains(id, search)) &&
-      !matchesMaskedPhone(maskedPhone, search) &&
-      !(sub.object.kind === 'VEHICLE' && matchesPlate(sub.object.display, search))
-    ) {
-      continue
-    }
-    rows.push({ ...s, object: sub.object, maskedPhone })
-  }
-  return listPage(rows, q, STATUS_SORT, 'subscriptionId', (s) => s.subscriptionId)
-}
-
-// ---- Subscriptions by user -------------------------------------------------------------------
-
-const SUBSCRIPTION_USER_SORT = {
-  userId: (r) => r.userId,
-}
-
-const emptyServices = () => ({ VEHICLES: [], PREMIUM: [], EXAM: [], LICENSES: [] })
-
-/**
- * User view: one row per user registered by `to` who has a subscription on `to`.
- * Statuses are the snapshot of `to` in the panels' units (servicesOn) — never inferred.
- */
-export function listSubscriptionUsers(ds, q) {
-  const { search, phone } = textOf(q)
-  // The panels' units (servicesOn): Premium / İmtahan one status per user, no deleted vehicles.
-  // `statuses`: keep only these statuses (Abunəliklər lists Aktiv + Balans yoxdur, Gözləmədə too).
-  const byUser = new Map()
-  for (const [userId, all] of servicesOn(ds, q.to)) {
-    const services = emptyServices()
-    let any = false
-    for (const service of Object.keys(services)) {
-      services[service] = all[service].filter((st) => listedStatus(q.statuses, st))
-      any ||= services[service].length > 0
-    }
-    if (any) byUser.set(userId, services)
-  }
-  const rows = []
-  for (const u of ds.users) {
-    if (calendarDateOf(u.registeredAt) > q.to) continue
-    const services = byUser.get(u.userId)
-    if (!services) continue
-    if (q.service && !services[q.service].length) continue
-    // the phone filter / search match the full number (it is shown unmasked)
-    const fullPhone = fullPhoneOf(u.userId, u.maskedPhone)
-    if (!matchesId(u.userId, q.userId) || !matchesMaskedPhone(fullPhone, phone)) continue
-    if (search && !idContains(u.userId, search) && !matchesMaskedPhone(fullPhone, search)) continue
-    rows.push({
-      userId: u.userId,
-      maskedPhone: u.maskedPhone,
-      phone: fullPhone,
-      date: q.to,
-      services,
-    })
-  }
-  return listPage(rows, q, SUBSCRIPTION_USER_SORT, 'userId', (r) => r.userId)
-}
-
-const VEHICLE_SUBSCRIPTION_SORT = {
-  userId: (r) => r.userId,
-}
-
-const plateIndexCache = new WeakMap()
-function plateBySubscription(ds) {
-  let ix = plateIndexCache.get(ds)
-  if (!ix) {
-    ix = new Map(ds.vehicleAdditions.map((a) => [a.subscriptionId, a.plate]))
-    plateIndexCache.set(ds, ix)
-  }
-  return ix
-}
-
-/** The Avtomobillər tab (kept name). */
-export const listVehicleSubscriptions = (ds, q) => listServiceSubscriptions(ds, { ...q, service: 'VEHICLES' })
-
-/**
- * Avtomobillər / Vəsiqələr tabs: one row per subscription on the `to` snapshot, with the full phone —
- * the unit of their cards (Vəsiqələr per subscription too, user 14.12.2026: list = card). A deleted
- * vehicle is gone from the real DB (never listed); a deleted license is listed (Silinən, in Ümumi).
- */
-export function listServiceSubscriptions(ds, q) {
-  const service = q.service ?? 'VEHICLES'
-  const { search, phone } = textOf(q)
-  const plateQuery = q.plate?.trim() ?? ''
-  const { userById, subById } = indexes(ds)
-  const plates = plateBySubscription(ds)
-  const rows = []
-  for (const s of ds.snapshotsOn(q.to)) {
-    // a deleted vehicle is gone from the real DB — counted nowhere (user, 09.12.2026)
-    if (s.service !== service || (service === 'VEHICLES' && isDeletedStatus(s.status)) || !listedStatus(q.statuses, s.status)) continue
-    const user = userById.get(s.userId)
-    if (!user) continue
-    const row = {
-      subscriptionId: s.subscriptionId,
-      userId: s.userId,
-      phone: fullPhoneOf(user.userId, user.maskedPhone),
-      plate: service === 'VEHICLES' ? (plates.get(s.subscriptionId) ?? '') : '',
-      license: service === 'LICENSES' ? (subById.get(s.subscriptionId)?.object.display ?? '') : '',
-      status: s.status,
-      date: q.to,
-    }
-    if (!matchesId(row.userId, q.userId) || !matchesMaskedPhone(row.phone, phone) || !matchesPlate(row.plate, plateQuery)) continue
-    if (search && !idContains(row.userId, search) && !matchesMaskedPhone(row.phone, search) && !matchesPlate(row.plate, search)) continue
-    rows.push(row)
-  }
-  return listPage(rows, q, VEHICLE_SUBSCRIPTION_SORT, 'userId', (r) => r.subscriptionId)
-}
 
 const EVENT_SORT = {
   occurredAt: (e) => e.occurredAt,
@@ -578,39 +446,55 @@ export function subscriptionInfo(ds, q) {
 const CHARGE_SORT = {
   chargedAt: (c) => c.chargedAt,
   transactionId: (c) => c.transactionId,
-  subscriptionId: (c) => c.subscriptionId,
+  subscriptionId: (c) => c.subscriptionId ?? '',
   userId: (c) => c.userId,
   service: (c) => serviceRank(c.service),
   status: (c) => statusRank(c.status),
 }
 
-/** Rows come from `ds.charges` — the raw log deduplicated by transactionId. */
+/**
+ * Every payment attempt: `ds.charges` (the raw log deduplicated by transactionId) + the one-time Avto
+ * hesabat attempts of the same days (user, 21.12.2026) as service AUTO_REPORT, without a subscription.
+ * The charges start at the data's first day, so older reports are left out like in chargeMethods.js.
+ */
+const attemptsByDs = new WeakMap()
+function paymentAttempts(ds) {
+  let all = attemptsByDs.get(ds)
+  if (!all) {
+    const reports = ds.autoReports
+      .filter((r) => calendarDateOf(r.attemptedAt) >= ds.config.from)
+      .map(({ attemptedAt, ...r }) => ({ ...r, service: AUTO_REPORT_SERVICE, subscriptionId: null, chargedAt: attemptedAt }))
+    attemptsByDs.set(ds, (all = [...ds.charges, ...reports]))
+  }
+  return all
+}
+
 export function listCharges(ds, q) {
   const { search, phone } = textOf(q)
-  const rows = ds.charges.filter(
+  const rows = paymentAttempts(ds).filter(
     (c) =>
       inRange(c.chargedAt, q.from, q.to) &&
       (!q.service || c.service === q.service) &&
       (!q.status || c.status === q.status) &&
       (!q.method || c.method === q.method) &&
-      matchesId(c.subscriptionId, q.subscriptionId) &&
+      matchesId(c.subscriptionId ?? '', q.subscriptionId) &&
       matchesId(c.transactionId, q.transactionId) &&
       matchesId(c.userId, q.userId) &&
       (!phone || matchesMaskedPhone(phoneOf(c), phone)) &&
       (!search ||
-        [c.transactionId, c.subscriptionId, c.userId].some((id) => idContains(id, search)) ||
+        [c.transactionId, c.subscriptionId ?? '', c.userId].some((id) => idContains(id, search)) ||
         matchesMaskedPhone(phoneOf(c), search)),
   )
   return withPhones(listPage(rows, q, CHARGE_SORT, 'chargedAt', (c) => c.transactionId))
 }
 
 export function chargeSummary(ds, { from, to }) {
-  const charges = ds.charges.filter((c) => inRange(c.chargedAt, from, to))
+  const charges = paymentAttempts(ds).filter((c) => inRange(c.chargedAt, from, to))
   const ok = charges.filter((c) => c.status === 'SUCCESS')
   return {
     attempts: charges.length,
     successful: ok.length,
     failed: charges.filter((c) => c.status === 'FAILED').length,
-    uniqueSuccessfulSubscriptions: new Set(ok.map((c) => c.subscriptionId)).size,
+    uniqueSuccessfulSubscriptions: new Set(ok.filter((c) => c.subscriptionId).map((c) => c.subscriptionId)).size,
   }
 }

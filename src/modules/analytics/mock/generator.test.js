@@ -331,6 +331,24 @@ describe('billing calendar (real system: charged every 30 days, the status follo
     for (const [service, n] of Object.entries(checkedGaps)) expect(n, service).toBeGreaterThan(0)
   })
 
+  it('no charge after the subscription stopped: each one falls while it is Aktiv, or makes it Aktiv (user, 21.12.2026)', () => {
+    const full = getDemoDataset(DEMO_CONFIG)
+    const eventsOf = new Map()
+    for (const e of full.subscriptionEvents) {
+      const list = eventsOf.get(e.subscriptionId)
+      if (list) list.push(e)
+      else eventsOf.set(e.subscriptionId, [e])
+    }
+    const wrong = full.charges.filter((c) => {
+      const events = eventsOf.get(c.subscriptionId) ?? []
+      const last = events.findLast((e) => e.occurredAt <= c.chargedAt)
+      // no change in the interval yet → the status it had before its first change
+      const status = last ? last.status : (events[0]?.previousStatus ?? 'ACTIVE')
+      return status !== 'ACTIVE'
+    })
+    expect(wrong.map((c) => c.subscriptionId)).toEqual([])
+  })
+
   it('every DEMO day has charge attempts (no empty month-end days)', () => {
     const full = getDemoDataset(DEMO_CONFIG)
     const days = new Set(full.charges.map((c) => calendarDateOf(new Date(c.chargedAt))))

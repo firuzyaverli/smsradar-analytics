@@ -110,31 +110,30 @@ describe('Dashboard (DEMO)', () => {
 })
 
 describe('Dashboard links and permissions', () => {
-  it('linked cards keep dataset/from/to; every card is a link', async () => {
+  it('linked cards keep dataset/from/to; the four service cards have no link (Abunəliklər removed, user 21.12.2026)', async () => {
     renderApp({ path: '/analytics/dashboard?from=2026-11-20&to=2026-11-25' })
     await ready()
-    const link = screen.getByRole('link', { name: /^Premium .* — ətraflı bax$/ })
-    expect(link).toHaveAttribute('href', '/analytics/subscriptions?from=2026-11-20&to=2026-11-25&service=PREMIUM')
+    for (const id of ['vehicles', 'licenses', 'premium', 'exam']) expect(card(id), id).not.toHaveAttribute('href')
     expect(screen.getByRole('link', { name: /^Yeni istifadəçilər .* — ətraflı bax$/ })).toHaveAttribute(
       'href',
       '/analytics/users?regFrom=2026-11-20&regTo=2026-11-25',
     )
-    // Avto hesabat → its Abunəlik analitikası tab at the interval's last day (25.11).
-    expect(screen.getByRole('link', { name: /^Avto hesabat .* — ətraflı bax$/ })).toHaveAttribute('href', '/analytics/subscription-analytics?service=AUTO_REPORT&asOf=2026-11-25')
+    // Avto hesabat → its payment attempts of the same interval
+    expect(screen.getByRole('link', { name: /^Avto hesabat .* — ətraflı bax$/ })).toHaveAttribute('href', '/analytics/charges?from=2026-11-20&to=2026-11-25&service=AUTO_REPORT')
     // Kart müştəriləri / Loto (user, 12.12.2026): Ümumi statistika with their own filter
     expect(card('card_customers')).toHaveAttribute('href', '/analytics/users?card=ADDED&regTo=2026-11-25')
     expect(card('lottery')).toHaveAttribute('href', '/analytics/users?lottery=WITH&regTo=2026-11-25')
     // Aktivləşən / Deaktiv olan → their own event list
     expect(card('activated')).toHaveAttribute('href', '/analytics/events?from=2026-11-20&to=2026-11-25&eventGroup=activation')
     expect(card('deactivated')).toHaveAttribute('href', '/analytics/events?from=2026-11-20&to=2026-11-25&eventGroup=deactivation')
-    expect(document.querySelectorAll('a[data-card]')).toHaveLength(12)
+    expect(document.querySelectorAll('a[data-card]')).toHaveLength(8)
   })
 
   it('without analytics.view_details the cards are shown but not clickable', async () => {
     renderApp({ permissions: ['analytics.view'] })
     await ready()
     expect(document.querySelectorAll('a[data-card]')).toHaveLength(0)
-    expect(card('premium')).toHaveAttribute('aria-disabled', 'true')
+    expect(card('users_total')).toHaveAttribute('aria-disabled', 'true')
     expect(card('card_customers')).toHaveAttribute('aria-disabled', 'true')
   })
 })

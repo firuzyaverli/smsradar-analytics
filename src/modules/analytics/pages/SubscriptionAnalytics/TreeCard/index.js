@@ -1,7 +1,7 @@
+import { ChevronRight } from 'lucide-react'
 import { LIFECYCLE_CATEGORY_COLORS } from '../../../charts/palette'
-import { KPI_CARD_CLASS, KpiHead, KpiWatermark } from '../../../components'
-import { formatNumber, formatSharesOfWhole } from '../../../utils/format'
-import { formatShare } from '../model'
+import { KPI_CARD_CLASS, KpiHead } from '../../../components'
+import { formatNumber, formatShare } from '../../../utils/format'
 
 /** Dot colours of the trees' parts. */
 const PART_COLORS = {
@@ -30,12 +30,17 @@ export function wholeCardClick(headAction) {
     'data-clickable': '',
   }
 }
-/** Shares of one level: parts that make up the whole sum to 100,0% (the same figures as the donut); other parts stand alone. */
-function levelShares(counts, total) {
-  const whole = counts.reduce((a, b) => a + b, 0) === total
-  return whole ? formatSharesOfWhole(counts) : counts.map((n) => formatShare(n, total))
-}
 const CLICKABLE_CLASS = 'cursor-pointer'
+
+/** The head of a card that opens a list: the same arrow as on every other clickable card. */
+export function ClickableHead({ children }) {
+  return (
+    <span className="flex items-start justify-between gap-2">
+      {children}
+      <ChevronRight size={18} className="mt-1 shrink-0 text-text-secondary" aria-hidden="true" data-open-arrow />
+    </span>
+  )
+}
 
 /**
  * A head card with body cards inside (user, 09.12.2026): the head number on the left; on
@@ -59,8 +64,6 @@ export function TreeCard({ dataCard, head, heading, leaves, group, footer, canDr
       attrs: { ...attrs, ...item.attrs },
     })
   const shownLeaves = leaves.filter((l) => !l.optional || l.count > 0)
-  const headShares = levelShares([...shownLeaves, ...(group ? [group] : [])].map((x) => x.count), head.count)
-  const partShares = group ? levelShares(group.parts.map((p) => p.count), group.partsTotal?.count ?? group.count) : []
   const headView = <KpiHead icon={head.icon} tone={head.tone} value={formatNumber(head.count)} valueAttr={String(head.count)} label={head.label} caption={head.caption} />
   const headAction = action(head)
   const groupView = group && (
@@ -76,7 +79,7 @@ export function TreeCard({ dataCard, head, heading, leaves, group, footer, canDr
         <span className="block text-section-title font-bold tabular-nums text-text-primary" data-value={group.count}>
           {formatNumber(group.count)}
         </span>
-        <span className="block text-caption text-text-secondary">{headShares.at(-1)}</span>
+        <span className="block text-caption text-text-secondary">{formatShare(group.count, head.count)}</span>
       </span>
     </>
   )
@@ -84,12 +87,11 @@ export function TreeCard({ dataCard, head, heading, leaves, group, footer, canDr
   const groupHeadClass = 'flex w-full items-center justify-between gap-3 rounded-[var(--radius-control)] px-1 py-1 text-left'
   return (
     <section aria-label={head.label} className={`${KPI_CARD_CLASS} ${headAction ? CLICKABLE_CLASS : ''}`} data-card={dataCard} {...wholeCardClick(headAction)}>
-      <KpiWatermark />
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
         <div className="lg:w-64 lg:shrink-0">
           {headAction ? (
             <button type="button" onClick={headAction} aria-label={`${head.label}: ${formatNumber(head.count)} — siyahını aç`} className="-m-2 block w-[calc(100%+1rem)] rounded-xl p-2 text-left hover:bg-neutral-bg/60">
-              {headView}
+              <ClickableHead>{headView}</ClickableHead>
             </button>
           ) : (
             headView
@@ -98,7 +100,7 @@ export function TreeCard({ dataCard, head, heading, leaves, group, footer, canDr
         <div className="min-w-0 flex-1">
           <h2 className="mb-2 text-caption font-semibold text-text-secondary">{heading}</h2>
           <ul className="grid grid-cols-1 gap-2 xl:grid-cols-4">
-            {shownLeaves.map((l, i) => row(l, headShares[i], { 'data-total-part': l.id }))}
+            {shownLeaves.map((l) => row(l, formatShare(l.count, head.count), { 'data-total-part': l.id }))}
             {group && (
               <li data-total-part={group.id} {...group.attrs} className="rounded-[var(--radius-control)] border border-border p-2 xl:col-span-3">
                 {groupAction ? (
@@ -114,8 +116,8 @@ export function TreeCard({ dataCard, head, heading, leaves, group, footer, canDr
                     {row({ id: 'partsTotal', ...group.partsTotal }, null, {})}
                   </ul>
                 )}
-                <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  {group.parts.map((p, i) => row(p, partShares[i], { 'data-subscribed-part': p.id }))}
+                <ul className={`mt-2 grid grid-cols-1 gap-2 ${group.parts.length === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
+                  {group.parts.map((p) => row(p, formatShare(p.count, group.partsTotal?.count ?? group.count), { 'data-subscribed-part': p.id }))}
                 </ul>
                 {group.footer && <p className="mt-2 px-1 text-caption text-text-secondary">{group.footer}</p>}
               </li>

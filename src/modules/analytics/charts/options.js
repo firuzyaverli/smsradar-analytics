@@ -1,4 +1,4 @@
-import { formatNumber, formatSharesOfWhole } from '../utils/format'
+import { formatNumber, formatShare } from '../utils/format'
 
 export const CHART_HEIGHT = 300
 const FONT = "'Inter Variable', Inter, Arial, sans-serif"
@@ -6,14 +6,13 @@ const AXIS = { colors: '#6B7280', fontSize: '12px', fontFamily: FONT }
 
 export function donutOptions(data) {
   const total = data.values.reduce((a, b) => a + b, 0)
-  const shares = formatSharesOfWhole(data.values) // one decimal, together exactly 100,0%
   return {
     chart: { type: 'donut', fontFamily: FONT, animations: { enabled: false }, parentHeightOffset: 0 },
     labels: data.labels,
     colors: data.colors,
     stroke: { width: 2, colors: ['#FFFFFF'] },
     legend: { show: true, position: 'bottom', fontSize: '13px', markers: { size: 6 } },
-    dataLabels: { enabled: true, formatter: (pct, { seriesIndex }) => (pct >= 5 ? shares[seriesIndex] : '') },
+    dataLabels: { enabled: true, formatter: (pct, { seriesIndex }) => (pct >= 5 ? formatShare(data.values[seriesIndex], total) : '') },
     plotOptions: {
       pie: {
         donut: {

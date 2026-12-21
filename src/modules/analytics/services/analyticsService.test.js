@@ -28,7 +28,6 @@ describe('dataset isolation', () => {
       await svc.getVehicleAdditions(q),
       await svc.getSubscriptionEvents(q),
       await svc.getChargeAttempts(q),
-      await svc.getSubscriptionStatuses(q),
     ]) {
       expect(res.availability).toBe('UNAVAILABLE')
       expect(res.data.total).toBe(0)

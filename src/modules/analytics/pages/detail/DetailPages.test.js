@@ -38,7 +38,7 @@ describe('detail pages — table, sort, pagination (spec §12)', () => {
     expect(headers).toEqual(['User ID', 'Qeydiyyat tarixi', 'Nömrə', 'Avtomobillər', 'Sürücülük vəsiqələri', 'İmtahan', 'Premium', 'Kart', 'Avto hesabat', 'Loto şansları', 'Operator', 'Status'])
     expect(screen.getByRole('columnheader', { name: /Qeydiyyat tarixi/ })).toHaveAttribute('aria-sort', 'descending')
     expect(tableRows()).toHaveLength(20)
-    // the full phone, digits only — like Abunəliklər and the analytics (bug 8)
+    // the full phone, digits only — like the analytics (bug 8)
     for (const row of tableRows()) expect(within(row).getAllByRole('cell')[2]?.textContent).toMatch(/^994\d{9}$/)
   }, 20_000) // first test of the file: builds the DEMO dataset
 
@@ -63,6 +63,20 @@ describe('detail pages — table, sort, pagination (spec §12)', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Set et' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(await service.listLogCells('demo')).toMatchObject([{ category: 'CHANCE', column: 'ALL', date: '2026-11-30', value: expected }])
+  }, 20_000)
+
+  it('Set shows the list count and the written count apart, and only the filters chosen on the page (user, 21.12.2026)', async () => {
+    const service = createTestService()
+    await openPage('/analytics/users?vehicles=ACTIVE&status=ACTIVE', { service })
+    const list = (await service.getUserRegistrations({ dataset: 'demo', from: '2000-01-01', to: '2026-12-02', services: { VEHICLES: 'ACTIVE' }, accountStatus: 'ACTIVE', page: 1, pageSize: 1 })).data
+    expect(list.sums.VEHICLES).toBeGreaterThan(list.total)
+    fireEvent.click(screen.getByRole('button', { name: 'Set' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Set — nəticəni Log-a yaz' })
+    await waitFor(() => expect(digits(within(dialog).getByTestId('set-users').textContent)).toBe(list.total))
+    expect(digits(within(dialog).getByTestId('set-value').textContent)).toBe(list.sums.VEHICLES)
+    expect(dialog).toHaveTextContent('avtomobil abunəliyi')
+    expect(within(dialog).getByText('Avtomobillər: Aktiv · Status: Aktiv')).toBeInTheDocument()
+    expect(dialog).not.toHaveTextContent('Qeydiyyat tarixi')
   }, 20_000)
 
   it('sorting and pagination live in the URL; any filter change resets page to 1', async () => {
@@ -149,7 +163,6 @@ describe('page header and tables (all tabs)', () => {
   it.each([
     ['/analytics/dashboard', 'Ümumi panel'],
     ['/analytics/users', 'Ümumi statistika'],
-    ['/analytics/subscriptions', 'Abunəliklər'],
     ['/analytics/vehicles', 'Avtomobillər'],
     ['/analytics/charges', 'Charge əməliyyatları'],
   ])('%s: title only — no description, source, "Son yenilənmə" or "Cari gün" banner', async (path, title) => {
@@ -167,56 +180,8 @@ describe('page header and tables (all tabs)', () => {
   })
 })
 
-describe('Abunəliklər', () => {
-  it('opens on Avtomobillər: a row per vehicle with User ID, full phone, plate, status; no Avto hesabat', async () => {
-    await openPage(`/analytics/subscriptions?${MONTH}`)
-    expect(screen.queryByRole('group', { name: 'Görünüş' })).toBeNull()
-    expect(screen.queryByRole('button', { name: /^Status —|^Hadisələr$|^İstifadəçi üzrə$/ })).toBeNull()
-    expect(screen.getByRole('tab', { name: 'Avtomobillər' })).toHaveAttribute('aria-selected', 'true')
-    const headers = within(screen.getByTestId('detail-table')).getAllByRole('columnheader').map((h) => h.textContent)
-    expect(headers).toEqual(['User ID', 'Mobil', 'Maşın nömrəsi', 'Status'])
-    expect(screen.queryByLabelText('Avto hesabat')).toBeNull()
-    expect(screen.getByLabelText('Maşın nömrəsi')).toBeInTheDocument()
-    // no free-text search and no User ID filter on Abunəliklər
-    expect(screen.queryByLabelText('Axtarış')).toBeNull()
-    expect(screen.queryByLabelText('User ID')).toBeNull()
-    await waitFor(() => expect(tableRows().length).toBeGreaterThan(0))
-    const cells = within(tableRows()[0]).getAllByRole('cell').map((c) => c.textContent)
-    expect(cells[1]).toMatch(/^994\d{9}$/)
-    expect(cells[2]).toMatch(/^\d{2}-[A-Z]{2}-\d{3}$/)
-    // only Aktiv and Balans yoxdur are listed (Gözləmədə is shown as Balans yoxdur — one name, bug 13); the Status filter narrows to one of them
-    expect([...screen.getByLabelText('Status').options].map((o) => o.text)).toEqual(['Hamısı', 'Aktiv', 'Balans yoxdur'])
-    const statusCells = () => tableRows().map((r) => within(r).getAllByRole('cell')[3]?.textContent)
-    expect(statusCells().every((s) => ['Aktiv', 'Balans yoxdur'].includes(s))).toBe(true)
-    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'NO_BALANCE' } })
-    await waitFor(() => expect(statusCells().length).toBeGreaterThan(0))
-    await waitFor(() => expect(statusCells().every((s) => s === 'Balans yoxdur')).toBe(true))
-  }, 20_000)
-
-  it('no "Hamısı" tab; other tabs show only that service per user (full phone)', async () => {
-    const { router } = await openPage(`/analytics/subscriptions?${MONTH}&service=VEHICLES`)
-    const tabs = screen.getAllByRole('tab').map((t) => t.textContent)
-    expect(tabs).toEqual(['Avtomobillər', 'Premium', 'İmtahan', 'Vəsiqələr'])
-    const headers = () => within(screen.getByTestId('detail-table')).getAllByRole('columnheader').map((h) => h.textContent)
-    fireEvent.click(screen.getByRole('tab', { name: 'Premium' }))
-    await waitFor(() => expect(search(router)).toBe(`?${MONTH}&service=PREMIUM`))
-    expect(screen.getByRole('tab', { name: 'Premium' })).toHaveAttribute('aria-selected', 'true')
-    await waitFor(() => expect(headers()).toEqual(['User ID', 'Mobil', 'Premium']))
-    expect(screen.queryByLabelText('Maşın nömrəsi')).toBeNull()
-    await waitFor(() => expect(tableRows().every((r) => within(r).getAllByRole('cell')[2]?.textContent !== '—')).toBe(true))
-    expect(tableRows().every((r) => /^994\d{9}$/.test(within(r).getAllByRole('cell')[1]?.textContent ?? ''))).toBe(true)
-    fireEvent.click(screen.getByRole('tab', { name: 'Avtomobillər' }))
-    await waitFor(() => expect(headers()).toEqual(['User ID', 'Mobil', 'Maşın nömrəsi', 'Status']))
-  }, 20_000)
-
-  it('old view/event params and unlisted statuses are dropped from the URL', async () => {
-    const { router } = await openPage(`/analytics/subscriptions?${MONTH}&view=events&eventGroup=deactivation&status=INACTIVE`)
-    await waitFor(() => expect(search(router)).toBe(`?${MONTH}`))
-  })
-})
-
 describe('availability and permissions', () => {
-  it.each(['users', 'vehicles', 'subscriptions', 'charges'])('IMPORTED %s → detail unavailable, no table', async (page) => {
+  it.each(['users', 'vehicles', 'charges'])('IMPORTED %s → detail unavailable, no table', async (page) => {
     const service = createTestService()
     await service.importDailyMetrics([{ date: '2026-11-01', metricKey: 'exam_total', value: 1 }], { policy: 'keep' })
     renderApp({ path: `/analytics/${page}?dataset=imported`, service })
@@ -229,7 +194,7 @@ describe('availability and permissions', () => {
     expect(await screen.findByText(MESSAGES.noDataInRange)).toBeInTheDocument()
   })
 
-  it.each(['users', 'vehicles', 'subscriptions', 'charges'])('%s is blocked without analytics.view_details', async (page) => {
+  it.each(['users', 'vehicles', 'charges'])('%s is blocked without analytics.view_details', async (page) => {
     renderApp({ path: `/analytics/${page}`, permissions: PERMISSIONS.filter((p) => p !== 'analytics.view_details') })
     expect(await screen.findByRole('heading', { name: 'Giriş qadağandır' })).toBeInTheDocument()
   })
@@ -481,13 +446,6 @@ describe('bug list of 17.12.2026', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Filtrləri sıfırla' }))
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
     expect(screen.getByLabelText('Qeydiyyat tarixi — başlanğıc')).toHaveValue('')
-  }, 20_000)
-
-  it('BUG-02: Silinən on one day says that the list is the state at the end of the day', async () => {
-    await openPage('/analytics/subscriptions?service=LICENSES&from=2026-12-02&to=2026-12-02&status=DELETED')
-    const note = document.querySelector('[data-list-note]')
-    expect(note).toHaveTextContent('Siyahı 02.12.2026 gününün sonuna olan vəziyyətdir')
-    expect(note).toHaveTextContent('Seçilmiş interval ərzində')
   }, 20_000)
 
   it('BUG-07: the cards of Charge əməliyyatları say that they follow only the date', async () => {

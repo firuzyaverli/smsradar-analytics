@@ -9,10 +9,22 @@ import { logCell } from '../logModel'
 
 const btn = 'inline-flex h-10 items-center rounded-[var(--radius-control)] px-4 text-body disabled:opacity-50'
 
+const USERS = 'istifadəçi'
+/** Log rows that count something other than users: the unit and why it is not the list's number. */
+const SET_UNITS = {
+  VEHICLES: ['avtomobil abunəliyi', 'bir istifadəçinin bir neçə avtomobili ola bilər'],
+  DRIVING_LICENSES: ['vəsiqə abunəliyi', 'bir istifadəçinin bir neçə vəsiqəsi ola bilər'],
+  CHANCE: ['loto şansı', 'bir istifadəçinin bir neçə şansı ola bilər'],
+  AUTO_REPORT_AZN3: ['satılan hesabat', 'bir istifadəçi bir neçə hesabat ala bilər'],
+  AUTO_REPORT_AZN6: ['satılan hesabat', 'bir istifadəçi bir neçə hesabat ala bilər'],
+}
+
 /**
  * Set: writes the filtered count of a panel into one cell of the Log sheet —
  * category (row) × `date` (the filter's "to") × Aktiv / Hamısı column.
  * The cell comes only from the panel's filters (`target`); with no matching row there is nothing to Set.
+ * `loadCount` → { value, users }: the number written (its unit = SET_UNITS) and the users of the list.
+ * When they count different things both are shown (user, 21.12.2026: "Say" was 13 598 over a list of 9 307).
  */
 export function SetDialog({
   dataset,
@@ -40,12 +52,15 @@ export function SetDialog({
       : undefined
   const ready = count.state.status === 'success' && target !== null && !saving
 
+  const [unit, why] = (target && SET_UNITS[target.category]) || [USERS]
+  const shown = (key) => (count.state.status === 'success' ? formatNumber(count.state.data[key]) : count.state.status === 'error' ? '—' : '…')
+
   const save = async () => {
     if (count.state.status !== 'success' || !target) return
     setSaving(true)
     setSaveError(false)
     try {
-      await service.saveLogCell(logCell({ dataset, target, date, value: count.state.data, filters, savedAt: now() }))
+      await service.saveLogCell(logCell({ dataset, target, date, value: count.state.data.value, filters, savedAt: now() }))
       onSaved(target)
     } catch {
       setSaveError(true)
@@ -80,9 +95,21 @@ export function SetDialog({
         <dl className="grid grid-cols-[110px_1fr] items-baseline gap-x-3 gap-y-2 text-body">
           <dt className="text-text-secondary">Filtrlər</dt>
           <dd>{filters}</dd>
-          <dt className="text-text-secondary">Say</dt>
-          <dd className="text-[20px] font-semibold tabular-nums" data-testid="set-value">
-            {count.state.status === 'success' ? formatNumber(count.state.data) : count.state.status === 'error' ? '—' : '…'}
+          {why && (
+            <>
+              <dt className="text-text-secondary">Siyahıda</dt>
+              <dd className="tabular-nums" data-testid="set-users">
+                {shown('users')} {USERS}
+              </dd>
+            </>
+          )}
+          <dt className="text-text-secondary">{target ? 'Yazılacaq say' : 'Siyahıda'}</dt>
+          <dd>
+            <span className="text-[20px] font-semibold tabular-nums" data-testid="set-value">
+              {shown('value')}
+            </span>{' '}
+            {unit}
+            {why && <span className="block text-caption text-text-secondary">Siyahının sayından fərqlənə bilər: {why}.</span>}
           </dd>
           <dt className="text-text-secondary">Gün</dt>
           <dd className="font-semibold tabular-nums">{formatDisplayDate(date)}</dd>

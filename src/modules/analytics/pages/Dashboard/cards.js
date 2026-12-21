@@ -48,10 +48,10 @@ function detailLink(pathname, dataset, range, extra) {
 }
 
 const SERVICE_CARDS = [
-  { id: 'vehicles', prefix: 'vehicles', service: 'VEHICLES', title: 'Avtomobillər' },
-  { id: 'licenses', prefix: 'licenses', service: 'LICENSES', title: 'Vəsiqələr' },
-  { id: 'premium', prefix: 'premium', service: 'PREMIUM', title: 'Premium' },
-  { id: 'exam', prefix: 'exam', service: 'EXAM', title: 'İmtahan' },
+  { id: 'vehicles', prefix: 'vehicles', title: 'Avtomobillər' },
+  { id: 'licenses', prefix: 'licenses', title: 'Vəsiqələr' },
+  { id: 'premium', prefix: 'premium', title: 'Premium' },
+  { id: 'exam', prefix: 'exam', title: 'İmtahan' },
 ]
 
 /**
@@ -94,13 +94,13 @@ export function buildStatCards(rows, dataset, range, moment = null) {
   const flowPeriod = formatDisplayRange(range.from, range.to)
   const v = (key, label) => metricValue(rows, key, label, dataset, range)
 
+  // no link: the page that listed them (Abunəliklər) was removed (user, 21.12.2026)
   const serviceCards = SERVICE_CARDS.map((c) => ({
     id: c.id,
     title: c.title,
     kind: 'SNAPSHOT',
     period: snapshotPeriod,
     values: [...servicePartsOf(c.prefix).map(([key, label]) => withNote(key, v(key, label))), ...(c.prefix === 'vehicles' ? [vehiclesDeleted(v)] : []), v(`${c.prefix}_total`, 'Ümumi abunəliklər')],
-    link: detailLink('/analytics/subscriptions', dataset, range, { service: c.service }),
   }))
 
   const single = (id, key, kind, link) => {
@@ -152,8 +152,8 @@ export function buildStatCards(rows, dataset, range, moment = null) {
       kind: 'FLOW',
       period: flowPeriod,
       values: [v('auto_report_successful', 'Uğurlu'), v('auto_report_failed', 'Uğursuz'), v('auto_report_attempts', 'Cəmi cəhd')],
-      // Abunəlik analitikası → Avto hesabat at the interval's last day (months and days up to it).
-      link: { pathname: '/analytics/subscription-analytics', search: `?${serializeFilters({ dataset, service: 'AUTO_REPORT', asOf: range.to }).toString()}` },
+      // its attempts of the same interval: the list's count = Cəmi cəhd (user, 21.12.2026)
+      link: detailLink('/analytics/charges', dataset, range, { service: 'AUTO_REPORT' }),
     },
     single('new_users', 'new_users', 'FLOW', { pathname: '/analytics/users', search: `?${serializeFilters({ dataset, regFrom: range.from, regTo: range.to }).toString()}` }),
     single('vehicle_additions', 'vehicle_additions', 'FLOW', detailLink('/analytics/vehicles', dataset, range, {})),

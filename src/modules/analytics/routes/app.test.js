@@ -15,7 +15,6 @@ describe('routes and layout', () => {
   it.each([
     ['/analytics/dashboard', 'Ümumi panel'],
     ['/analytics/users', 'Ümumi statistika'],
-    ['/analytics/subscriptions', 'Abunəliklər'],
     ['/analytics/subscription-analytics', 'Abunəlik analitikası'],
   ])('%s opens with the active sidebar item', async (path, title) => {
     renderApp({ path })
@@ -27,7 +26,7 @@ describe('routes and layout', () => {
 
   it.each([
     ['/analytics/charges', 'Charge əməliyyatları', 'Charge analitikası'],
-    ['/analytics/vehicles', 'Avtomobillər', 'Abunəliklər'],
+    ['/analytics/vehicles', 'Avtomobillər', 'Ümumi panel'],
   ])('%s still opens by URL, has no sidebar item of its own; its section is selected (14.12.2026)', async (path, title, section) => {
     renderApp({ path })
     expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument()
@@ -49,15 +48,18 @@ describe('routes and layout', () => {
     expect(screen.queryByRole('link', { name: 'Gündəlik statistika' })).toBeNull()
   })
 
-  it.each(['/analytics/dashboard', '/analytics/subscriptions', '/analytics/vehicles'])(
-    '%s: date fields start empty (whole DEMO interval up to 03.12.2026, regardless of the real date)',
+  it.each(['/analytics/dashboard', '/analytics/events', '/analytics/vehicles'])(
+    '%s: nothing chosen — the fields show the applied DEMO interval up to 03.12.2026 (not in the URL), regardless of the real date',
     async (path) => {
       const { router } = renderApp({ path, now: new Date('2027-06-15T10:00:00Z') })
       expect(await screen.findByLabelText('Başlanğıc tarix')).toBeInTheDocument()
       expect(screen.queryByText('Cari gün — ilkin məlumat')).toBeNull()
-      expect(screen.getByLabelText('Başlanğıc tarix')).toHaveValue('')
-      expect(screen.getByLabelText('Son tarix')).toHaveValue('')
+      expect(screen.getByLabelText('Başlanğıc tarix')).toHaveValue('01.01.2026')
+      expect(screen.getByLabelText('Son tarix')).toHaveValue('03.12.2026')
+      expect(screen.getByLabelText('Son tarix')).toHaveAttribute('data-default')
+      expect(screen.queryByRole('button', { name: 'Son tarix — təmizlə' })).toBeNull()
       expect(screen.getByLabelText('Tarix seçimi')).toHaveValue('')
+      expect(screen.getByLabelText('Tarix seçimi').selectedOptions[0].text).toBe('Bütün dövr')
       expect(screen.queryByRole('button', { name: 'Tarixləri sıfırla' })).toBeNull()
       expect(search(router)).toBe('')
     },
@@ -69,11 +71,11 @@ describe('routes and layout', () => {
     expect(screen.getByLabelText('Tarix seçimi')).toHaveValue('custom')
     fireEvent.click(screen.getByRole('button', { name: 'Başlanğıc tarix — təmizlə' }))
     await waitFor(() => expect(search(router)).toBe('?to=2026-11-30'))
-    expect(screen.getByLabelText('Başlanğıc tarix')).toHaveValue('')
+    expect(screen.getByLabelText('Başlanğıc tarix')).toHaveValue('01.01.2026') // the applied start
     expect(screen.getByLabelText('Son tarix')).toHaveValue('30.11.2026')
     fireEvent.click(screen.getByRole('button', { name: 'Tarixləri sıfırla' }))
     await waitFor(() => expect(search(router)).toBe(''))
-    expect(screen.getByLabelText('Son tarix')).toHaveValue('')
+    expect(screen.getByLabelText('Son tarix')).toHaveValue('03.12.2026')
     expect(screen.getByLabelText('Tarix seçimi')).toHaveValue('')
   })
 
@@ -104,7 +106,8 @@ describe('IMPORTED dataset states', () => {
     renderApp({ path: '/analytics/dashboard?dataset=imported', service })
     // 01.11–05.11: 02.11 and 04.11 have no values → partial
     expect(await screen.findByText(MESSAGES.partialRange)).toBeInTheDocument()
-    expect(screen.getByLabelText('Başlanğıc tarix')).toHaveValue('')
+    expect(screen.getByLabelText('Başlanğıc tarix')).toHaveValue('01.11.2026')
+    expect(screen.getByLabelText('Son tarix')).toHaveValue('05.11.2026')
     expect(screen.getByLabelText('Tarix seçimi')).toHaveValue('')
   })
 
@@ -208,11 +211,11 @@ describe('date preset picker', () => {
   }, 30_000)
 
   it('a URL without parameters opens the standard view: nothing comes back from an earlier visit (user, 13.12.2026)', async () => {
-    const { router } = renderApp({ path: '/analytics/subscriptions?service=PREMIUM&page=3' })
-    await screen.findByRole('tab', { name: 'Premium', selected: true })
+    const { router } = renderApp({ path: '/analytics/subscription-analytics?service=EXAM' })
+    await screen.findByRole('tab', { name: 'İmtahan', selected: true })
     await act(() => router.navigate('/analytics/dashboard'))
-    await act(() => router.navigate('/analytics/subscriptions'))
-    await screen.findByRole('tab', { name: 'Avtomobillər', selected: true })
+    await act(() => router.navigate('/analytics/subscription-analytics'))
+    await screen.findByRole('tab', { name: 'Premium', selected: true })
     expect(search(router)).toBe('')
   })
 })

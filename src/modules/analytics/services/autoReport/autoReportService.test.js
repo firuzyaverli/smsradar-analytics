@@ -37,6 +37,12 @@ describe('Avto hesabat data (one base)', () => {
       expect(r.amount).toBe(AUTO_REPORT_PRICES[r.package])
       expect(['SUCCESS', 'FAILED']).toContain(r.status)
       expect(Boolean(r.errorCode)).toBe(r.status === 'FAILED')
+      // paid from one of the three sources; the card only while the user has one; the error fits the method
+      expect(['VIRTUAL_BALANCE', 'MOBILE_BALANCE', 'BANK_CARD']).toContain(r.method)
+      const day = calendarDateOf(r.attemptedAt)
+      if (r.method === 'BANK_CARD') expect(u.cardPeriods.some((p) => p.from <= day && (!p.until || p.until > day))).toBe(true)
+      if (['PAYMENT_DECLINED', 'CARD_EXPIRED'].includes(r.errorCode)) expect(r.method).toBe('BANK_CARD')
+      if (r.errorCode === 'INSUFFICIENT_BALANCE') expect(r.method).not.toBe('BANK_CARD')
     }
     expect(new Set(ds.autoReports.map((r) => r.transactionId)).size).toBe(ds.autoReports.length)
     // a user can check several cars

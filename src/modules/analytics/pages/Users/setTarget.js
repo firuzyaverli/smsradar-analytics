@@ -1,5 +1,4 @@
 import { SERVICE_FILTER_LABELS } from '../../registry/labels'
-import { formatDisplayDate } from '../../utils/dates'
 import { describeFilters } from '../detail/detailModel'
 
 /**
@@ -54,10 +53,9 @@ export function logTargetProblem(params) {
   return `${key ? PRODUCT_LABELS[key] : ''}: "${statusLabel}" Log-a yazılmır. Aktiv (Aktiv sütunu) və ya Aktiv + Balans yoxdur (Hamısı sütunu) seçin.`
 }
 
-/** Filters behind a Set value (cell tooltip). An empty registration range reads "…-dək <to>". */
+/** Filters behind a Set value (dialog, cell tooltip): only the ones chosen on the page — the day has its own row. */
 export function setFiltersLabel(fields, r) {
   const parts = describeFilters(fields, r.params).map(([k, v]) => `${k}: ${v}`)
-  if (!r.params.regFrom && !r.params.regTo) parts.unshift(`Qeydiyyat tarixi: ${formatDisplayDate(r.to)}-dək`)
   if (r.search) parts.push('Axtarış tətbiq edilib')
-  return parts.join(' · ')
+  return parts.join(' · ') || 'Filtr seçilməyib'
 }

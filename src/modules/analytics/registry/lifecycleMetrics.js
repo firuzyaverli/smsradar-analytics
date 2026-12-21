@@ -34,7 +34,7 @@ export const POPULATION_LABELS = {
 export const ACCESS_STATUS_LABELS = { ACTIVE: 'Aktiv', INACTIVE: 'Aktiv deyil', UNKNOWN: 'Naməlum' }
 
 export const SEGMENT_LABELS = {
-  ACTIVE: 'Hazırda aktiv',
+  ACTIVE: 'Aktiv',
   FORMER: 'Əvvəllər istifadə edib',
   NEVER_PAID: 'Qoşulub, pulu çıxmayıb',
   NEVER_SUBSCRIBED: 'Heç vaxt istifadə etməyib',
@@ -93,9 +93,9 @@ const isFormer = (r) => r.lifecycleSegment === 'FORMER'
 /* ---------- Cards ---------- */
 
 export const LIFECYCLE_CARDS = [
-  { id: 'active', label: 'Hazırda aktiv istifadəçilər', description: 'Vəziyyət tarixinin sonunda xidmətə çıxışı olanlar.', predicate: isActive },
-  { id: 'everUsed', label: 'Ən azı bir dəfə istifadə edənlər', description: 'Xidmətdən ən azı bir dəfə istifadə edənlər — hazırda aktiv olsun və ya olmasın.', predicate: (r) => r.observedPeriodCount > 0 },
-  { id: 'former', label: 'Əvvəllər istifadə edib, hazırda aktiv deyil', description: 'Keçmişdə aktiv olub, vəziyyət tarixində aktiv olmayanlar.', predicate: isFormer },
+  { id: 'active', label: 'Aktiv istifadəçilər', description: 'Vəziyyət tarixinin sonunda xidmətə çıxışı olanlar.', predicate: isActive },
+  { id: 'everUsed', label: 'Ən azı bir dəfə istifadə edənlər', description: 'Xidmətdən ən azı bir dəfə istifadə edənlər — vəziyyət tarixində aktiv olsun və ya olmasın.', predicate: (r) => r.observedPeriodCount > 0 },
+  { id: 'former', label: 'Əvvəllər istifadə edib, dayanıb', description: 'Keçmişdə aktiv olub, vəziyyət tarixində aktiv olmayanlar.', predicate: isFormer },
   {
     id: 'neverSubscribed',
     label: 'Heç vaxt istifadə etməyənlər',
@@ -127,7 +127,7 @@ export const LIFECYCLE_TOTAL_CARD = {
 
 /**
  * Status tree of every tab (user, 09.12.2026 — the same counts as the Ümumi panel, Ümumi
- * statistika and Abunəliklər): the rows that subscribed and where they are now, by the last
+ * statistika): the rows that subscribed and where they are now, by the last
  * status — Aktiv, Balans yoxdur (Gözləmədə too: still on, the money not taken) or Deaktiv (deleted
  * by the user / admin / call center). The parts sum to the total. Premium / İmtahan: users (one
  * open subscription each); Avtomobillər / Vəsiqələr: subscriptions (every row is subscribed).
@@ -145,7 +145,7 @@ export const SUBSCRIBED_CARD = {
   description: 'Ən azı bir dəfə abunə olanlar — pulu çıxsın və ya çıxmasın.',
   predicate: isSubscribed,
 }
-/** The parts; 'active' is the "Hazırda aktiv" card itself (same predicate, same list). */
+/** The parts; 'active' is the "Aktiv" card itself (same predicate, same list). */
 export const SUBSCRIBED_PARTS = [
   { id: 'active', label: 'Aktiv', description: 'abunəlik Aktivdir, pul çıxıb', predicate: isActive },
   {
@@ -174,24 +174,24 @@ const isSubscribedInactive = (r) => isSubscribed(r) && !isActive(r)
 const ACTIVE_FIRST_CARD = {
   id: 'activeFirst',
   label: 'Aktiv, ilk dəfədən davam edir',
-  description: 'ilk dəfə aktiv olandan bu günə qədər dayanmayıb',
+  description: 'ilk dəfə aktiv olandan bəri dayanmayıb',
   predicate: (r) => isActive(r) && !r.hasConfirmedReactivation,
 }
 const ONCE_INACTIVE_CARD = {
   id: 'onceInactive',
   label: 'Bir dəfə aktiv olub, qayıtmayıb',
-  description: 'yalnız bir dəfə aktiv olub, dayanıb və bir daha aktiv olmayıb; indi aktiv deyil',
+  description: 'yalnız bir dəfə aktiv olub, dayanıb və bir daha aktiv olmayıb',
   predicate: (r) => isSubscribedInactive(r) && r.observedPeriodCount === 1,
 }
 const NEVER_ACTIVE_CARD = {
   id: 'neverActive',
   label: 'Heç vaxt aktiv olmayıb',
-  description: 'qoşulub, amma pulu bir dəfə də çıxmayıb; indi Balans yoxdur və ya silinib',
+  description: 'qoşulub, amma pulu bir dəfə də çıxmayıb (Balans yoxdur və ya silinib)',
   predicate: (r) => isSubscribedInactive(r) && r.observedPeriodCount === 0,
 }
 const MULTI_INACTIVE_CARD = {
   id: 'multiInactive',
-  label: 'Bir neçə dəfə aktiv olub, hazırda aktiv deyil',
+  label: 'Bir neçə dəfə aktiv olub, yenə dayanıb',
   description: 'dayanıb (balans bitib və ya deaktiv edib), qayıdıb, sonra yenə dayanıb',
   predicate: (r) => isSubscribedInactive(r) && r.observedPeriodCount > 1,
 }
@@ -228,7 +228,7 @@ const USER_TEXTS = {
   segments: { ACTIVE: SEGMENT_LABELS.ACTIVE, FORMER: SEGMENT_LABELS.FORMER, NEVER_SUBSCRIBED: SEGMENT_LABELS.NEVER_SUBSCRIBED, UNKNOWN: SEGMENT_LABELS.UNKNOWN },
   segmentNotes: {
     ACTIVE: 'vəziyyət tarixində xidmətə çıxışı var',
-    FORMER: 'əvvəl istifadə edib, indi aktiv deyil',
+    FORMER: 'əvvəl istifadə edib, vəziyyət tarixində aktiv deyil',
     NEVER_SUBSCRIBED: 'xidmətə heç vaxt qoşulmayıb',
     UNKNOWN: 'tarixçə natamam olduğu üçün müəyyən edilmir',
   },
@@ -245,17 +245,17 @@ const SUBSCRIPTION_TEXTS = {
   noun: 'abunəlik',
   total: { label: 'Ümumi abunəliklər', description: 'Seçilmiş populyasiyada vəziyyət tarixinədək əlavə olunmuş bütün abunəliklər (silinənlər daxil).' },
   cards: {
-    active: { label: 'Hazırda aktiv abunəliklər', description: 'Vəziyyət tarixinin sonunda Aktiv olan abunəliklər (pul çıxıb).' },
-    everUsed: { label: 'Ən azı bir dəfə aktiv olmuş abunəliklər', description: 'Ən azı bir dəfə Aktiv olub — hazırda aktiv olsun və ya olmasın.' },
-    former: { label: 'Əvvəllər aktiv olub, hazırda aktiv deyil', description: 'Keçmişdə Aktiv olub, vəziyyət tarixində aktiv olmayan abunəliklər.' },
+    active: { label: 'Aktiv abunəliklər', description: 'Vəziyyət tarixinin sonunda Aktiv olan abunəliklər (pul çıxıb).' },
+    everUsed: { label: 'Ən azı bir dəfə aktiv olmuş abunəliklər', description: 'Ən azı bir dəfə Aktiv olub — vəziyyət tarixində aktiv olsun və ya olmasın.' },
+    former: { label: 'Əvvəllər aktiv olub, dayanıb', description: 'Keçmişdə Aktiv olub, vəziyyət tarixində aktiv olmayan abunəliklər.' },
     neverSubscribed: { label: 'Heç vaxt aktiv olmayan abunəliklər', description: 'Əlavə olunub, amma heç vaxt Aktiv olmayıb (pul çıxmayıb).' },
     singlePeriodInactive: { label: 'Bir dəfə aktiv olub, bərpa olunmayıb', description: 'Yalnız bir dəfə Aktiv olub, sonra dayanıb və yenidən aktivləşməyib.' },
-    returningActive: { label: 'Yenidən aktivləşən abunəliklər', description: 'Əvvəl dayanıb, sonra yenidən Aktiv olub (istifadəçi və ya call center) və hazırda aktivdir.' },
+    returningActive: { label: 'Yenidən aktivləşən abunəliklər', description: 'Əvvəl dayanıb, sonra yenidən Aktiv olub (istifadəçi və ya call center) və vəziyyət tarixində aktivdir.' },
   },
-  segments: { ACTIVE: 'Hazırda aktiv', FORMER: 'Əvvəllər aktiv olub', NEVER_SUBSCRIBED: 'Heç vaxt aktiv olmayıb', UNKNOWN: 'Naməlum' },
+  segments: { ACTIVE: 'Aktiv', FORMER: 'Əvvəllər aktiv olub', NEVER_SUBSCRIBED: 'Heç vaxt aktiv olmayıb', UNKNOWN: 'Naməlum' },
   segmentNotes: {
     ACTIVE: 'vəziyyət tarixində Aktivdir',
-    FORMER: 'əvvəl Aktiv olub, indi deyil',
+    FORMER: 'əvvəl Aktiv olub, vəziyyət tarixində aktiv deyil',
     NEVER_SUBSCRIBED: 'əlavə olunub, heç vaxt Aktiv olmayıb',
     UNKNOWN: 'tarixçə natamam olduğu üçün müəyyən edilmir',
   },
@@ -281,10 +281,16 @@ const treeCardTexts = (subscribed, partTexts = {}) => ({
 
 /**
  * Vəsiqələr (user, 14.12.2026): a deactivated license subscription is deleted ~5 minutes later —
- * its part is "Silinən", as on Abunəliklər, the Ümumi panel and every list.
+ * its part is "Silinən", as on the Ümumi panel and every list.
  */
 const LICENSE_PART_TEXTS = {
   deactivated: { label: 'Silinən', description: 'abunəlik silinib: deaktiv edilən abunəlik 5 dəqiqə sonra avtomatik silinir' },
+}
+
+/** Avtomobillər / Vəsiqələr have no "Deaktiv" status (user, 21.12.2026) — the history says "dayanıb". */
+const SUBSCRIPTION_HISTORY_TEXTS = {
+  returningActive: { description: 'dayanıb, sonra yenə aktiv olub' },
+  multiInactive: { label: MULTI_INACTIVE_CARD.label, description: 'dayanıb, qayıdıb, sonra yenə dayanıb' },
 }
 
 /**
@@ -326,23 +332,24 @@ const LICENSE_TEXTS = {
     parts: 'bu istifadəçilərin abunəlikləri, hər vəsiqə ayrıca',
   },
   partTexts: LICENSE_PART_TEXTS,
-  historyTexts: {},
-  cards: { ...SUBSCRIPTION_TEXTS.cards, ...treeCardTexts(SUBSCRIPTION_TEXTS.total.label, LICENSE_PART_TEXTS) },
+  historyTexts: SUBSCRIPTION_HISTORY_TEXTS,
+  cards: { ...SUBSCRIPTION_TEXTS.cards, ...treeCardTexts(SUBSCRIPTION_TEXTS.total.label, LICENSE_PART_TEXTS), multiInactive: SUBSCRIPTION_HISTORY_TEXTS.multiInactive },
   segments: { ...SUBSCRIPTION_TEXTS.segments, NEVER_PAID: 'Heç vaxt aktiv olmayıb' },
   segmentNotes: { ...SUBSCRIPTION_TEXTS.segmentNotes, NEVER_PAID: 'əlavə olunub, heç vaxt Aktiv olmayıb' },
 }
 /** Avtomobillər: a deleted vehicle is gone from the real DB — Ümumi abunəliklər = Aktiv + Balans yoxdur. */
 const VEHICLE_HISTORY_TEXTS = {
+  ...SUBSCRIPTION_HISTORY_TEXTS,
   // deleted vehicles are not among these rows (17.12.2026), so "never Aktiv" is always Balans yoxdur here
-  neverActive: { label: NEVER_ACTIVE_CARD.label, description: 'qoşulub, amma pulu bir dəfə də çıxmayıb; indi Balans yoxdur' },
+  neverActive: { label: NEVER_ACTIVE_CARD.label, description: 'qoşulub, amma pulu bir dəfə də çıxmayıb (Balans yoxdur)' },
 }
 const VEHICLE_TEXTS = {
   ...LICENSE_TEXTS,
   historyTexts: VEHICLE_HISTORY_TEXTS,
-  cards: { ...LICENSE_TEXTS.cards, ...VEHICLE_HISTORY_TEXTS },
+  cards: { ...LICENSE_TEXTS.cards, neverActive: VEHICLE_HISTORY_TEXTS.neverActive },
   owners: {
     label: 'Avtomobil abunəsi olanlar',
-    note: 'hazırda ən azı bir avtomobil abunəsi var · aşağıda onların abunəlikləri',
+    note: 'vəziyyət tarixində ən azı bir avtomobil abunəsi var · aşağıda onların abunəlikləri',
     none: 'Avtomobil abunəsi yoxdur',
     noneNote: 'heç vaxt avtomobil əlavə etməyib və ya avtomobilləri silinib',
     parts: 'bu istifadəçilərin abunəlikləri, hər avtomobil ayrıca',
@@ -454,12 +461,12 @@ const activeAt = (row, ms) => row.periods.some((p) => p.startMs <= ms && (p.endM
  * What a user did in the month (each user at most once per category; periods are clipped at the
  * as-of cutoff, so the current month runs up to the as-of date). Everything that happened IN the
  * month counts (user, 10.12.2026 — a user who deactivated and came back in the same
- * month is both a deactivation and a return, as on Abunəliklər; but see the identity rule below):
+ * month is both a deactivation and a return, as on getSubscriptionSummary; but see the identity rule below):
  * - registered: registered in the month;
  * - first: the first-ever period started in it (complete history only) → "Yeni";
  *   returned: otherwise the last later period that started in it ({ p, i }) → "Qayıdan";
  * - stopped: a period that ended in it ({ p, i }) — the last one deactivated by the user / admin
- *   when there is one (= Abunəliklər "Aktiv ikən" deletions), otherwise the last one;
+ *   when there is one (= getSubscriptionSummary "Aktiv ikən" deletions), otherwise the last one;
  * - activeStart / activeEnd: active at the month's first / last instant.
  */
 export function monthEventsOf(row, month) {
@@ -502,7 +509,7 @@ function computeMonthEvents(row, month) {
   // counts by where it finished: Aktiv at the start, not at the end → only Deaktiv olan; not Aktiv
   // at the start, Aktiv at the end → only Aktiv olan. Same at both ends → both (the change is 0).
   // `stoppedBack`: the stop left out that way — deactivated in the month but Aktiv again at its end
-  // (Abunəliklər still counts that deletion; the note under the chart adds it back).
+  // (getSubscriptionSummary still counts that deletion; the note under the chart adds it back).
   let stoppedBack = null
   if (stopped && (first || returned)) {
     if (activeStart && !activeEnd) returned = null
@@ -518,17 +525,17 @@ const deactivatedByUserOrAdmin = (s) => Boolean(s && (s.p.endReason === 'USER_CA
 
 /**
  * Deactivated by the user / admin from Aktiv in the month, but Aktiv again at its end: left out of
- * "Deaktiv olan" by the month identity; Abunəliklər "Aktiv ikən" still counts that deletion.
+ * "Deaktiv olan" by the month identity; getSubscriptionSummary "Aktiv ikən" still counts that deletion.
  */
 export const deactivatedButBackIn = (row, month) => deactivatedByUserOrAdmin(monthEventsOf(row, month).stoppedBack)
 
 /**
  * Deleted (Avtomobillər / Vəsiqələr) or deactivated (Premium / İmtahan) in the month while NOT
  * Aktiv — from Balans yoxdur / Gözləmədə (user, 10.12.2026). Such a row had already stopped being
- * Aktiv, so it is not a "Deaktiv olan" of the month; Abunəliklər counts it in "Silinən" /
+ * Aktiv, so it is not a "Deaktiv olan" of the month; getSubscriptionSummary counts it in "Silinən" /
  * "Deaktiv edən" as "Balans yoxdur ikən". A row that also deactivated from Aktiv in the month
- * counts there only (as on Abunəliklər). Sum with the month's "Deaktiv olan" (istifadəçi + admin)
- * = Abunəliklər "Silinən" / "Deaktiv edən" of that month.
+ * counts there only (as on getSubscriptionSummary). Sum with the month's "Deaktiv olan" (istifadəçi + admin)
+ * = getSubscriptionSummary "Silinən" / "Deaktiv edən" of that month.
  */
 export function deletedNotActiveIn(row, month) {
   const e = monthEventsOf(row, month)
@@ -541,7 +548,7 @@ export function deletedNotActiveIn(row, month) {
 /**
  * The month's movement categories of a user (API getMonthlyMovement; same events as the main
  * chart): REGISTERED, ACTIVATED (= NEW or RETURNING), NEW, RETURNING, STOPPED, ACTIVE_END.
- * The current month's ACTIVE_END equals "Hazırda aktiv".
+ * The current month's ACTIVE_END equals "Aktiv".
  */
 export function movementOf(row, month) {
   const e = monthEventsOf(row, month)

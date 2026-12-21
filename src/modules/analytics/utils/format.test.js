@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatNumber, formatShare, formatSharesOfWhole, THOUSANDS_SEPARATOR as S } from './format'
+import { formatNumber, formatShare, THOUSANDS_SEPARATOR as S } from './format'
 
 describe('formatNumber', () => {
   it('groups with a non-breaking space', () => expect(S).toBe('\u00A0'))
@@ -19,19 +19,18 @@ describe('formatNumber', () => {
   })
 })
 
-describe('shares (user, 13.12.2026: az-AZ comma everywhere, parts of a whole sum to 100,0%)', () => {
+describe('shares — az-AZ comma, each share honestly rounded (user, 21.12.2026)', () => {
   it('formatShare: comma, one decimal, — on a 0 base', () => {
     expect(formatShare(217, 1000)).toBe('21,7%')
+    expect(formatShare(0, 5)).toBe('0,0%')
+    expect(formatShare(5, 5)).toBe('100,0%')
     expect(formatShare(1, 0)).toBe('—')
   })
 
-  it('formatSharesOfWhole: largest remainder → exactly 100,0%', () => {
-    const tenths = (xs) => xs.reduce((n, x) => n + Number(x.replace('%', '').replace(',', '')), 0)
-    // naive rounding: 21,7 + 57,9 + 20,4 = 100,0 here, but 1/3 each gives 99,9 and 4808/4505/12809-like splits can give 100,1
-    expect(formatSharesOfWhole([1, 1, 1])).toEqual(['33,4%', '33,3%', '33,3%'])
-    expect(tenths(formatSharesOfWhole([4808, 12809, 4505]))).toBe(1000)
-    expect(tenths(formatSharesOfWhole([2, 2, 2, 1, 7, 9]))).toBe(1000)
-    expect(formatSharesOfWhole([5, 0, 0])).toEqual(['100,0%', '0,0%', '0,0%'])
-    expect(formatSharesOfWhole([0, 0])).toEqual(['—', '—'])
+  it('rounds half up exactly, never to make the parts sum to 100,0%', () => {
+    expect(formatShare(5654, 10_000)).toBe('56,5%') // was 56,6%
+    expect(formatShare(405, 10_000)).toBe('4,1%') // was 4,0%; a float gives 4.0499…
+    expect(formatShare(7825, 10_000)).toBe('78,3%') // was 78,2%
+    expect([1, 1, 1].map((n) => formatShare(n, 3))).toEqual(['33,3%', '33,3%', '33,3%'])
   })
 })

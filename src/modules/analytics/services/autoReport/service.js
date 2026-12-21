@@ -18,7 +18,7 @@ import { asOfCutoffMs } from '../lifecycle/periods'
  * as-of date" (its end, Asia/Baku). A backend can replace this module method by method — the
  * shapes are in docs/analytics/PROJECT_STATE.md §11.
  *
- * Input (source()): { reports: [{ transactionId, userId, package, amount, plate, status,
+ * Input (source()): { reports: [{ transactionId, userId, package, amount, plate, method, status,
  * errorCode?, errorMessage?, attemptedAt }], users: Map(userId → { phone, maskedPhone,
  * registeredAt }), historyFrom, referenceDate, generatedAt }.
  */

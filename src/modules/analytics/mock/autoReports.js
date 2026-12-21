@@ -7,7 +7,7 @@ import { createRng } from './prng'
  * car fax) — NOT a subscription. The user picks a car, pays 3 AZN or 6 AZN once and gets the
  * report. A user can check any number of cars. Every payment attempt is a row:
  *   { transactionId, userId, maskedPhone, package: 'AZN_3' | 'AZN_6', amount, plate,
- *     status: 'SUCCESS' | 'FAILED', errorCode?, errorMessage?, attemptedAt }
+ *     method: 'VIRTUAL_BALANCE' | 'MOBILE_BALANCE' | 'BANK_CARD', status: 'SUCCESS' | 'FAILED', errorCode?, errorMessage?, attemptedAt }
  * SUCCESS = the money was taken and the report was given; FAILED = it was not (a failed
  * attempt may be retried — the retry is a new row).
  *
@@ -39,6 +39,26 @@ const ERROR_WEIGHTS = [
   ['OPERATOR_ERROR', 8],
   ['TIMEOUT', 7],
 ]
+/**
+ * Where the money is taken from (user, 21.12.2026), like the subscription charges: the card only
+ * while the user has one that day, else the operator / SMSRadar virtual balance.
+ */
+const METHODS_WITH_CARD = [
+  ['BANK_CARD', 80],
+  ['VIRTUAL_BALANCE', 12],
+  ['MOBILE_BALANCE', 8],
+]
+const METHODS_WITHOUT_CARD = [
+  ['MOBILE_BALANCE', 75],
+  ['VIRTUAL_BALANCE', 25],
+]
+const hasCardOn = (user, day) => user.cardPeriods.some((p) => p.from <= day && (!p.until || p.until > day))
+/** Errors each method can give; the first one replaces a drawn error the method cannot give. */
+const METHOD_ERRORS = {
+  BANK_CARD: ['PAYMENT_DECLINED', 'CARD_EXPIRED', 'TIMEOUT'],
+  MOBILE_BALANCE: ['INSUFFICIENT_BALANCE', 'OPERATOR_ERROR', 'TIMEOUT'],
+  VIRTUAL_BALANCE: ['INSUFFICIENT_BALANCE'],
+}
 /** After a failed attempt the user tries again this often (at most 3 attempts per report). */
 const RETRY_RATE = 0.55
 const MAX_ATTEMPTS = 3
@@ -58,6 +78,8 @@ export function generateAutoReports(config, users) {
   const out = []
   for (const u of users) {
     const rng = createRng((config.seed ^ Math.imul(Number(u.userId) + 7919, 0x85ebca6b)) >>> 0)
+    // The methods have their own draws, so everything else of the reports stays the same.
+    const methodRng = createRng((config.seed ^ Math.imul(Number(u.userId) + 15_731, 0x27d4eb2f)) >>> 0)
     const startMs = Date.parse(u.registeredAt) + 60_000
     // nothing after the account is deleted
     const userEndMs = u.deletedAt ? Math.min(endMs, Date.parse(u.deletedAt) - 1000) : endMs
@@ -68,13 +90,17 @@ export function generateAutoReports(config, users) {
       let t = at
       for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         const ok = rng.chance(SUCCESS_RATE)
-        const errorCode = ok ? null : rng.weighted(ERROR_WEIGHTS)
+        const drawnError = ok ? null : rng.weighted(ERROR_WEIGHTS)
+        // drawn for every attempt, also past the end: a longer base keeps the earlier ones
+        const method = methodRng.weighted(hasCardOn(u, calendarDateOf(new Date(t))) ? METHODS_WITH_CARD : METHODS_WITHOUT_CARD)
+        const errorCode = drawnError && !METHOD_ERRORS[method].includes(drawnError) ? METHOD_ERRORS[method][0] : drawnError
         if (t <= userEndMs) out.push({
           userId: u.userId,
           maskedPhone: u.maskedPhone,
           package: pkg,
           amount: AUTO_REPORT_PRICES[pkg],
           plate,
+          method,
           status: ok ? 'SUCCESS' : 'FAILED',
           ...(errorCode ? { errorCode, errorMessage: ERROR_CODE_LABELS[errorCode] } : {}),
           attemptedAt: new Date(Math.floor(t / 1000) * 1000).toISOString(),

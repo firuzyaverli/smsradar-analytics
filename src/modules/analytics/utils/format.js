@@ -21,30 +21,13 @@ export function formatSigned(value) {
 }
 
 /**
- * "12,3%" — one decimal, az-AZ comma; "—" when the base is 0. Manual like formatNumber: Chrome has
- * no `az` ICU numbers, so toLocaleString('az-AZ') would print "12.3%".
+ * "12,3%" — one decimal, az-AZ comma; "—" when the base is 0. Every share is its own value rounded
+ * half up (4,05 → 4,1): never adjusted so that the parts add up to exactly 100,0% (user, 21.12.2026).
+ * Counted in whole tenths: a float (4.05 = 4.0499…) would round down. Manual like formatNumber:
+ * Chrome has no `az` ICU numbers, so toLocaleString('az-AZ') would print "12.3%".
  */
 export function formatShare(count, total) {
   if (!total) return MESSAGES.noValue
-  return `${((count / total) * 100).toFixed(1).replace('.', ',')}%`
-}
-
-/**
- * Shares of parts that make up a whole, each "12,3%", summing to exactly 100,0% (largest remainder:
- * tenths of a percent are rounded down, the lost tenths go to the parts with the largest remainders).
- * All parts 0 → every share "—".
- */
-export function formatSharesOfWhole(counts) {
-  const total = counts.reduce((a, b) => a + b, 0)
-  if (!total) return counts.map(() => MESSAGES.noValue)
-  const exact = counts.map((n) => (n / total) * 1000)
-  const tenths = exact.map(Math.floor)
-  let left = 1000 - tenths.reduce((a, b) => a + b, 0)
-  const order = exact.map((x, i) => [x - tenths[i], i]).sort((a, b) => b[0] - a[0] || a[1] - b[1])
-  for (const [, i] of order) {
-    if (left <= 0) break
-    tenths[i] += 1
-    left -= 1
-  }
-  return tenths.map((t) => `${Math.floor(t / 10)},${t % 10}%`)
+  const tenths = Math.floor((2 * count * 1000 + total) / (2 * total))
+  return `${Math.floor(tenths / 10)},${tenths % 10}%`
 }

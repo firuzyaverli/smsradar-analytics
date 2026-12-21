@@ -102,7 +102,6 @@ export function DetailList(props) {
   const [dateErrors, setDateErrors] = useState({})
   const [dateFieldsKey, setDateFieldsKey] = useState(0)
   const dateError = Object.values(dateErrors).find(Boolean) ?? null
-  const toolbarError = ctx.rangeError ?? dateError
 
   const structuredActive = fields.some((f) => paramsOf(f).some((p) => params[p] !== undefined))
   const sensitiveActive = search.trim() !== '' || Object.values(sensitive).some((v) => v && v.trim() !== '')
@@ -219,8 +218,6 @@ export function DetailList(props) {
         aria-label={`${props.caption} — axtarış və filtrlər`}
         className="flex flex-wrap items-end gap-3 rounded-[var(--radius-card)] border border-border bg-card p-3"
       >
-        {/* Page-level controls placed with the filters (e.g. the date range). */}
-        {props.toolbarStart && <div className="flex flex-wrap items-center gap-2">{props.toolbarStart}</div>}
         {/* No searchPlaceholder → the page has no free-text search box. */}
         {props.searchPlaceholder && (
           <TextFilter
@@ -300,13 +297,12 @@ export function DetailList(props) {
             )}
           </div>
         )}
-        {toolbarError && (
+        {dateError && (
           <p role="alert" className="basis-full text-caption text-error-text" data-range-error>
-            {toolbarError}
+            {dateError}
           </p>
         )}
       </div>
-      {props.note && <p className="-mt-2 text-caption text-text-secondary" data-list-note>{props.note}</p>}
 
       {exporting && (
         <div className="flex items-center gap-3">

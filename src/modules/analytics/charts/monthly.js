@@ -1,3 +1,4 @@
+import { addDays, formatDisplayDate } from '../utils/dates'
 import { formatNumber } from '../utils/format'
 
 /** Month-by-month chart data (Abunəlik analitikası, Ümumi panel): month labels + the chart model. */
@@ -7,6 +8,15 @@ const MONTH_SHORT = ['Yan', 'Fev', 'Mar', 'Apr', 'May', 'İyn', 'İyl', 'Avq', '
 
 /** '2026-03' → 'Mart 2026' (also the tooltip / table heading of a month — no dates). */
 export const monthLabel = (month) => `${MONTH_NAMES[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`
+
+/** The month of `to` when `to` is not its last day ('YYYY-MM'), else null: its column is not a whole month. */
+export const partialMonthOf = (to) => (addDays(to, 1).slice(0, 7) === to.slice(0, 7) ? to.slice(0, 7) : null)
+/** "Dekabr 2026: ay davam edir, sütun 21.12.2026 tarixinədəkdir."; '' when the last month is whole. `today` = the data's last day. */
+export function partialMonthNote(to, today) {
+  const month = partialMonthOf(to)
+  return month ? `${monthLabel(month)}: ${to === today ? 'ay davam edir' : 'ay tam deyil'}, sütun ${formatDisplayDate(to)} tarixinədəkdir.` : ''
+}
+
 /** '2026-03' → "Mar '26" (axis). */
 export const monthShortLabel = (month) => `${MONTH_SHORT[Number(month.slice(5, 7)) - 1]} '${month.slice(2, 4)}`
 /**

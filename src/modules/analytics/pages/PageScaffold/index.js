@@ -14,9 +14,6 @@ import { formatDisplayDate } from '../../utils/dates'
  * Shared page frame: title, date filter and refresh, plus the dataset/availability states every
  * page shares (spec §8–§9). The header is the title only — no description, source label,
  * "Son yenilənmə" or "Cari gün — ilkin məlumat" banner.
- * `dateRangeInContent`: the date filter + refresh go to the page (ctx.dateControls, e.g. next to
- * the table filters) instead of the header — but only while the content renders; in the
- * unavailable/error states they stay in the header so the range can still be changed (hidden while loading).
  */
 export function PageScaffold({
   page,
@@ -25,7 +22,6 @@ export function PageScaffold({
   refreshSignal = 0,
   importedEmptyAction,
   hideDateRange = false,
-  dateRangeInContent = false,
   children,
 }) {
   const service = useAnalyticsService()
@@ -43,8 +39,6 @@ export function PageScaffold({
     [service, dataset, from, to],
   )
   const { state, refresh } = useServiceQuery(load, refreshSignal)
-  // an invalid date of the filter placed in the page: the page shows it (ctx.rangeError)
-  const [rangeError, setRangeError] = useState(null)
   const [refreshToken, setRefreshToken] = useState(0)
   const onRefresh = () => {
     refresh()
@@ -70,11 +64,11 @@ export function PageScaffold({
         <DateRangeFilter
           dataset={dataset}
           selected={selected}
+          applied={range}
           preset={preset}
           actualToday={actualToday}
           importedBounds={importedBounds}
           onChange={setSelected}
-          onError={dateRangeInContent ? setRangeError : undefined}
           disabled={dataset === 'imported' && !importedBounds}
         />
       )}
@@ -83,8 +77,7 @@ export function PageScaffold({
   )
 
   let body
-  // with dateRangeInContent: 'content' → controls in the page; 'loading' → nowhere (no jump); else header
-  let placement = 'header'
+  let contentShown = false
   if (dataset === 'imported' && !loading && !importedBounds) {
     body = (
       <UnavailableState
@@ -97,36 +90,28 @@ export function PageScaffold({
   } else if (state.status === 'error') {
     body = <ErrorState onRetry={onRefresh} />
   } else if (!range || !result) {
-    placement = 'loading'
     body = <LoadingSkeleton rows={4} />
   } else if (result.availability === 'UNAVAILABLE' && !keepLayoutWhenUnavailable && !hideDateRange) {
     body = <UnavailableState title={MESSAGES.noDataInRange} description={dataStart} />
   } else {
-    placement = 'content'
+    contentShown = true
     body = children({
       page,
       range,
       dataset,
       metrics: result,
       refreshToken: refreshToken + refreshSignal,
-      dateControls: dateRangeInContent ? dateControls : null,
-      rangeError: dateRangeInContent ? rangeError : null,
     })
   }
 
   return (
     <>
-      <PageHeader title={title} actions={dateRangeInContent && placement !== 'header' ? null : dateControls} />
-      {!hideDateRange && result && missing.length > 0 && !(detail && dataset === 'imported') && (result.availability === 'PARTIAL' || (dataStart && placement === 'content')) && (
+      <PageHeader title={title} actions={dateControls} />
+      {!hideDateRange && result && missing.length > 0 && !(detail && dataset === 'imported') && (result.availability === 'PARTIAL' || (dataStart && contentShown)) && (
         <Banner tone="warning">
           {MESSAGES.partialRange}
           {dataStart && <span data-data-start={firstDay}> {dataStart}</span>}
         </Banner>
-      )}
-      {rangeError && dateRangeInContent && placement === 'header' && (
-        <p role="alert" className="text-caption text-error-text" data-range-error>
-          {rangeError}
-        </p>
       )}
       {body}
     </>

@@ -528,7 +528,7 @@ describe('Premium tab audit (09.12.2026): every chart agrees with the cards and 
 })
 
 describe('Silinən / Deaktiv edən = the analytics "Deaktiv olan" by the user / admin (user, 10.12.2026)', () => {
-  it('every tab, every month: Abunəliklər "Aktiv ikən" deletions = analytics İstifadəçi + Admin deaktiv edib + deactivated but Aktiv again at the month end', async () => {
+  it('every tab, every month: getSubscriptionSummary "Aktiv ikən" deletions = analytics İstifadəçi + Admin deaktiv edib + deactivated but Aktiv again at the month end', async () => {
     const service0 = createAnalyticsService({ getDb: () => Promise.reject(new Error('no db')), now: () => new Date(`${DEMO_CONFIG.referenceDate}T12:00:00Z`) })
     for (const service of ['PREMIUM', 'EXAM', 'VEHICLES', 'LICENSES']) {
       const months = (await service0.getChartTrend({ dataset: 'demo', service, asOf: DEMO_CONFIG.referenceDate, population: 'ALL', chartId: 'monthlyFlow' })).data.months

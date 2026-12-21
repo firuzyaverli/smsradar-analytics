@@ -8,12 +8,6 @@ export const USER_SORT_KEYS = ['registeredAt', 'userId', 'lotteryChances']
 
 export const VEHICLE_SORT_KEYS = ['addedAt', 'vehicleId', 'userId', 'status', 'platform']
 
-export const SUBSCRIPTION_STATUS_SORT_KEYS = ['subscriptionId', 'userId', 'service', 'status']
-
-export const SUBSCRIPTION_USER_SORT_KEYS = ['userId']
-
-export const VEHICLE_SUBSCRIPTION_SORT_KEYS = ['userId']
-
 export const EVENT_SORT_KEYS = ['occurredAt', 'subscriptionId', 'userId', 'service', 'status']
 
 export const CHARGE_SORT_KEYS = ['chargedAt', 'transactionId', 'subscriptionId', 'userId', 'service', 'status']

@@ -18,12 +18,8 @@ import {
   coverageOf,
   listCharges,
   listSubscriptionEvents,
-  listSubscriptionStatuses,
-  listSubscriptionUsers,
   listUsers,
   listVehicles,
-  listServiceSubscriptions,
-  listVehicleSubscriptions,
   statusesOn,
   subscriptionInfo,
   subscriptionSummary,
@@ -32,7 +28,7 @@ import {
   vehicleSummary,
 } from './demoDetail'
 import { createAutoReportService, demoAutoReportSource } from './autoReport/service'
-import { chargeMethodMonthly, chargeMethodSummary } from './chargeMethods'
+import { chargeMethodMonthly, chargeMethodSummary, chargeMethodUsers } from './chargeMethods'
 import { dashboardMonthly } from './dashboardMonthly'
 import { createLifecycleService } from './lifecycle/service'
 import { demoLifecycleSource } from './lifecycle/source'
@@ -74,7 +70,8 @@ export function createAnalyticsService(deps) {
    * Detail list (spec §12): DEMO only; IMPORTED never gets synthetic detail rows.
    * Range outside the DEMO interval → UNAVAILABLE; partly outside → PARTIAL (covered days only).
    */
-  const detail = async (q, build, covered = coverageOf(q.from, q.to, demoConfig)) => {
+  const detail = async (q, build) => {
+    const covered = coverageOf(q.from, q.to, demoConfig)
     if (q.dataset !== 'demo' || covered === 'none') return unavailable({ rows: [], total: 0 })
     const ds = demo()
     const data = build(ds)
@@ -213,16 +210,6 @@ export function createAnalyticsService(deps) {
 
     getUserRegistrations: (q) => detail(q, (ds) => listUsers(ds, q)),
     getVehicleAdditions: (q) => detail(q, (ds) => listVehicles(ds, q)),
-    getSubscriptionStatuses: (q) =>
-      // The status view is a snapshot of the last day: only `to` has to be covered.
-      detail(q, (ds) => listSubscriptionStatuses(ds, q), isWithin(q.to, demoConfig.from, demoConfig.to) ? 'full' : 'none'),
-    getSubscriptionUsers: (q) =>
-      detail(q, (ds) => listSubscriptionUsers(ds, q), isWithin(q.to, demoConfig.from, demoConfig.to) ? 'full' : 'none'),
-    getVehicleSubscriptions: (q) =>
-      detail(q, (ds) => listVehicleSubscriptions(ds, q), isWithin(q.to, demoConfig.from, demoConfig.to) ? 'full' : 'none'),
-    /** Vəsiqələr tab: one row per license subscription on `to` (= the cards' unit), deleted ones too. */
-    getLicenseSubscriptions: (q) =>
-      detail(q, (ds) => listServiceSubscriptions(ds, { ...q, service: 'LICENSES' }), isWithin(q.to, demoConfig.from, demoConfig.to) ? 'full' : 'none'),
     getSubscriptionEvents: (q) => detail(q, (ds) => listSubscriptionEvents(ds, q)),
     getChargeAttempts: (q) => detail(q, (ds) => listCharges(ds, q)),
 
@@ -232,9 +219,12 @@ export function createAnalyticsService(deps) {
       summary(q, { attempts: null, successful: null, failed: null, uniqueSuccessfulSubscriptions: null }, (ds, cq) => chargeSummary(ds, cq)),
     /** Charge analitikası: successful payments by money source (+ the paying users) over [from, to]. */
     getChargeMethodSummary: (q) => summary(q, null, (ds, cq) => chargeMethodSummary(ds, cq)),
+    /** Charge analitikası: the paying users behind a part of the users card (`part`: all / a method / several). */
+    getChargeMethodUsers: (q) => detail(q, (ds) => chargeMethodUsers(ds, q)),
     /** Charge analitikası: successful payments by money source, the last 12 months up to `to`. */
     getChargeMethodMonthly: (q) => summary({ ...q, from: q.to }, null, (ds) => chargeMethodMonthly(ds, q)),
 
+    /** Not used by a page: the tests compare the Ümumi panel, the event lists and Abunəlik analitikası with it. */
     async getSubscriptionSummary(q) {
       const covered = coverageOf(q.from, q.to, demoConfig)
       const snapshotCovered = isWithin(q.to, demoConfig.from, demoConfig.to)

@@ -46,7 +46,7 @@ describe('live: the base as of the current moment', () => {
     expect(live(EVENING).charges.length).toBeGreaterThan(ds.charges.length)
   })
 
-  it('today, every page shows the same numbers as of now (Ümumi panel = Abunəliklər = diagram = Abunəlik analitikası)', async () => {
+  it('today, every page shows the same numbers as of now (Ümumi panel = getSubscriptionSummary = diagram = Abunəlik analitikası)', async () => {
     const svc = liveService(NOON)
     const ds = live(NOON)
     for (const [service, p] of [['PREMIUM', 'premium'], ['EXAM', 'exam'], ['VEHICLES', 'vehicles'], ['LICENSES', 'licenses']]) {
@@ -107,7 +107,7 @@ describe('a new live minute (bug 9: no full recompute)', () => {
   }, 60_000)
 })
 
-describe('Aylıq hərəkət adds up to Abunəliklər deletions (user, 10.12.2026)', () => {
+describe('Aylıq hərəkət adds up to getSubscriptionSummary deletions (user, 10.12.2026)', () => {
   it('Deaktiv olan (istifadəçi + admin) + "back" = "Aktiv ikən", the separate line = "Balans yoxdur ikən"; Aktiv olan − Deaktiv olan = Aktivlərdə dəyişmə — every service', async () => {
     const svc = liveService(EVENING)
     let notActive = 0

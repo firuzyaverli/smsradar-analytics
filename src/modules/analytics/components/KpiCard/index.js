@@ -1,8 +1,8 @@
-import { ChartColumn, Rss } from 'lucide-react'
+import { ChartColumn } from 'lucide-react'
 
 /**
  * Shared KPI card look (Ümumi panel cards, page summaries): soft white card, a tinted icon
- * tile on the left, the big number with its label, and a faint radar watermark on the right.
+ * tile on the left, the big number with its label, and a faint corner wedge on the right.
  */
 
 /** Static class strings (Tailwind only sees literal classes). */
@@ -38,12 +38,11 @@ export function KpiIcon({ icon: Icon = ChartColumn, tone }) {
   )
 }
 
-/** Faint corner wedge with radar arcs, behind the content. */
+/** Faint corner wedge behind the content. No radar arcs (21.12.2026): they lay under the numbers and the arrow. */
 export function KpiWatermark() {
   return (
     <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 -z-10 w-28">
       <span className="absolute inset-0 bg-[linear-gradient(135deg,transparent_55%,#f4f5f7_55%)]" />
-      <Rss size={64} strokeWidth={2.5} className="absolute top-1/2 right-5 -translate-y-1/2 rotate-[-90deg] text-[#eceef1]" />
     </span>
   )
 }

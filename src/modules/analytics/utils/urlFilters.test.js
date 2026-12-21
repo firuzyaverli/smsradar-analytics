@@ -6,7 +6,7 @@ const parse = (page, query) => parseFilters(page, new URLSearchParams(query))
 describe('URL query validation', () => {
   it('accepts valid parameters for the page', () => {
     const { filters, dropped } = parse(
-      'subscriptions',
+      'charges',
       'dataset=imported&from=2026-11-01&to=2026-11-07&service=PREMIUM&page=2&pageSize=50&sortOrder=asc',
     )
     expect(dropped).toEqual([])

@@ -80,7 +80,7 @@ const exportOf = (group) => ({
 const NOTES = {
   activation: 'Aktivləşən = statusu Aktiv olmayan abunəliyin Aktiv olması (ilk aktivləşmə və yenidən aktivləşmə). Hər keçid ayrıca sayılır.',
   deactivation:
-    'Deaktiv olan = Aktiv abunəliyin Aktiv olmayan statusa keçməsi: istifadəçi və ya admin deaktiv edib, yaxud balans bitib (Balans yoxdur). Hər keçid ayrıca sayılır. Avtomobillər və Vəsiqələr: deaktiv edilən abunəlik silinir — Yeni status "Silinən"; Premium və İmtahan — "Deaktiv". Balans yoxdur statusunda ikən silinən maşın Aktiv-dən çıxmır, ona görə burada yoxdur; Abunəliklər səhifəsində "Silinən" sayına "Balans yoxdur ikən" kimi daxildir. Balans bitəndə (Aktiv → Balans yoxdur) maşın silinmir, amma burada sayılır.',
+    'Deaktiv olan = Aktiv abunəliyin Aktiv olmayan statusa keçməsi: istifadəçi və ya admin deaktiv edib, yaxud balans bitib (Balans yoxdur). Hər keçid ayrıca sayılır. Avtomobillər və Vəsiqələr: deaktiv edilən abunəlik silinir — Yeni status "Silinən"; Premium və İmtahan — "Deaktiv". Balans yoxdur statusunda ikən silinən maşın Aktiv-dən çıxmır, ona görə burada yoxdur. Balans bitəndə (Aktiv → Balans yoxdur) maşın silinmir, amma burada sayılır.',
 }
 
 const ICONS = { activation: CircleCheck, deactivation: CircleMinus }

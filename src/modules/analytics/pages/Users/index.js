@@ -33,7 +33,7 @@ import { logTargetProblem, setFiltersLabel, suggestLogTarget } from './setTarget
  * day — subscription statuses from the same daily snapshot as the totals, so with no other
  * filter a Set equals the day's statistics. Fields follow the general admin's users table. Şifrə and Əmr are left out on
  * purpose (read-only analytics, no credentials). The phone is the full number, digits only, like
- * Abunəliklər and the analytics (bug 8, 10.12.2026).
+ * the analytics (bug 8, 10.12.2026).
  * Qeydiyyat tarixi has its own from/to (either may be empty) instead of the header range.
  */
 /** Full phone shown as digits only: 994501234567. */
@@ -179,7 +179,7 @@ function UsersContent(ctx) {
       setRequest
         ? async () => {
             const page = (await load({ ...setRequest, page: 1, pageSize: 1 })).data
-            return sumKey ? (page.sums?.[sumKey] ?? 0) : page.total
+            return { value: sumKey ? (page.sums?.[sumKey] ?? 0) : page.total, users: page.total }
           }
         : null,
     [setRequest, sumKey, load],

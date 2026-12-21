@@ -4,7 +4,7 @@ import { LoadingSkeleton } from '../components'
 import { PendingFallback } from '../hooks/pendingQueries'
 import { AnalyticsLayout } from '../layouts'
 import { NotFound, PageError } from '../pages'
-import { ChargeAnalyticsPage, ChargesPage, DashboardPage, EventsPage, SubscriptionAnalyticsPage, SubscriptionsPage, UsersPage, VehiclesPage } from './lazyPages'
+import { ChargeAnalyticsPage, ChargesPage, DashboardPage, EventsPage, SubscriptionAnalyticsPage, UsersPage, VehiclesPage } from './lazyPages'
 import { RequirePermission } from '../permissions'
 import { DEFAULT_PATH } from './navigation'
 
@@ -34,7 +34,6 @@ export const analyticsRoutes = [
           { path: 'statistics', element: <Navigate to="/analytics/users" replace /> },
           { path: 'users', element: guard('analytics.view_details', <UsersPage />) },
           { path: 'vehicles', element: guard('analytics.view_details', <VehiclesPage />) },
-          { path: 'subscriptions', element: guard('analytics.view_details', <SubscriptionsPage />) },
           { path: 'subscription-analytics', element: guard('analytics.view', <SubscriptionAnalyticsPage />) },
           // Abunəlik hadisələri: opened from the Ümumi panel Aktivləşən / Deaktiv olan cards (not in the menu)
           { path: 'events', element: guard('analytics.view_details', <EventsPage />) },

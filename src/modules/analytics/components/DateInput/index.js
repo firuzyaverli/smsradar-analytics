@@ -24,8 +24,9 @@ export function maskDateInput(text) {
  * otherwise it is shown under the field, wrapped to its width: the field never gets wider and the
  * message never covers anything (17.12.2026). × (with `onClear`) also clears typed text that is not a date yet; its place is kept
  * while the field is empty, so the width never changes.
+ * `isDefault`: the value is the applied default, not a chosen date — muted, nothing to clear.
  */
-export function DateInput({ label, value, onChange, min, max, fallback, disabled, onClear, onInvalid }) {
+export function DateInput({ label, value, isDefault = false, onChange, min, max, fallback, disabled, onClear, onInvalid }) {
   const id = useId()
   const [draft, setDraft] = useState(null)
   const [error, setError] = useState(null)
@@ -51,7 +52,7 @@ export function DateInput({ label, value, onChange, min, max, fallback, disabled
     if (onClear && draft.trim() === '') {
       setDraft(null)
       setError(null)
-      if (value) onClear()
+      if (value && !isDefault) onClear()
       return
     }
     const parsed = parseDisplayDate(draft)
@@ -87,6 +88,7 @@ export function DateInput({ label, value, onChange, min, max, fallback, disabled
   }
 
   const shown = draft ?? (value ? formatDisplayDate(value) : '')
+  const clearable = Boolean(draft || (value && !isDefault))
 
   return (
     <div className="relative">
@@ -120,10 +122,11 @@ export function DateInput({ label, value, onChange, min, max, fallback, disabled
               setError(null)
             }
           }}
-          className="h-full w-[108px] rounded-l-[var(--radius-control)] bg-transparent pl-3 text-body outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-primary"
+          data-default={isDefault && value && draft === null ? '' : undefined}
+          className="h-full w-[108px] rounded-l-[var(--radius-control)] bg-transparent pl-3 text-body outline-none data-default:text-text-secondary focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-primary"
         />
-        {onClear && !value && !draft && <span className="w-5" aria-hidden="true" />}
-        {onClear && (value || draft) && (
+        {onClear && !clearable && <span className="w-5" aria-hidden="true" />}
+        {onClear && clearable && (
           <button
             type="button"
             disabled={disabled}
